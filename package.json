@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "bench": "node --expose-gc packages/engine/benchmarks/verify.mjs",
+    "test:worker": "vite build prototype && node prototype/worker-smoke.mjs",
     "phone": "vite build prototype && vite preview prototype --host 127.0.0.1 --port 4173 --strictPort",
     "typecheck": "tsc --noEmit && tsc -p prototype",
     "test": "node resources/trust-store/bundle.mjs --check && vitest run"

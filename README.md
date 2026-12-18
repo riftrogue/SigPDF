@@ -33,10 +33,16 @@ corepack pnpm exec vitest run packages/engine/tests
 ```sh
 corepack pnpm typecheck
 corepack pnpm test
+corepack pnpm test:worker
+corepack pnpm bench
 corepack pnpm phone
 ```
 
 The last command builds the local test harness and serves it at [127.0.0.1:4173](http://127.0.0.1:4173/). Leave the file picker empty and try the samples with password `synthetic`. The original should pass the integrity check and the modified copy should fail. Both use an untrusted self-signed certificate, so overall validity is invalid under the default policy. The third option, **Trusted test chain · ECDSA**, uses an isolated synthetic root. Expect passed integrity, trusted path and indeterminate overall validity. Selecting a local file always restores the normal trust store. The harness has no offline cache yet.
+
+Keep the tab visible while checking the elapsed time and longest gap between animation callbacks. The measurement includes worker startup and the partial intervals at the beginning and end. Background tabs can inflate the gap. Try **Cancel inspection** during a run, then enter the password again and retry. The harness stops a job after 30 seconds.
+
+The worker smoke test runs the built bundle in Node with simulated browser messaging. The benchmark measures the engine separately using synthetic PDFs. See [reliability measurements](ROADMAP.md#3-reliability-fr-0107).
 
 ## Workspace API
 

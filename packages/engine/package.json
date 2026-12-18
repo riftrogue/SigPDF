@@ -10,6 +10,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./worker": "./src/pdf/workerEntry.ts",
     "./vite": "./src/pdf/vite.ts"
   }
 }

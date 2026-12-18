@@ -4,5 +4,5 @@
     "lib": ["ES2022", "DOM"],
     "types": ["vite/client"]
   },
-  "include": ["main.ts", "../packages/engine/src/pdf/worker.d.ts"]
+  "include": ["main.ts", "verify.worker.ts", "../packages/engine/src/pdf/worker.d.ts"]
 }

@@ -1,6 +1,4 @@
-import "@sigpdf/engine/vite";
-import { maxPdfBytes, verifyPdf } from "@sigpdf/engine";
-import { inspectionInput } from "./input";
+import { startInspection, type Reply } from "./run";
 
 const sample = document.querySelector("select")!;
 
@@ -10,17 +8,15 @@ const button = document.querySelector("button")!;
 const output = document.querySelector("output")!;
 const ready = "Ready to check signed bytes locally.";
 
-async function inspect(selected: File | undefined, secret: string): Promise<string> {
-  if (selected && selected.size > maxPdfBytes) return "Choose a PDF up to 10 MiB.";
-  const { bytes, ...options } = await inspectionInput(selected, sample.value);
-  const result = await verifyPdf(bytes, { password: secret, ...options });
+function describe({ result, sampleTrust }: Extract<Reply, { kind: "inspected" }>): string {
   if (result.status === "password-required") return "Password required.";
   if (result.status === "incorrect-password") return "Incorrect password. Try again.";
+  if (result.status === "limit-exceeded") return "Verification limit exceeded. Result unknown.";
   if (result.status === "open-failed") return "Could not open this PDF.";
   if (result.status === "none-detected") return "No signatures detected. The result is inconclusive.";
   if (result.status !== "inspected") return "Signature discovery incomplete. Result unknown.";
   const lines = [`PDF opened · ${result.signatures.length} found`];
-  if (options.trustStore) lines.push("Synthetic test root · This sample only");
+  if (sampleTrust) lines.push("Synthetic test root · This sample only");
   for (const [i, check] of result.signatures.entries()) {
     lines.push(`\nSignature ${i + 1}`, `Signed-byte integrity: ${check.integrity}`,
       `Certificate trust: ${check.trust}`, `Overall validity: ${check.validity}`);
@@ -52,18 +48,52 @@ file.onchange = () => {
   output.textContent = ready;
   password.value = "";
 };
+let active: ReturnType<typeof startInspection> | undefined;
+window.addEventListener("pagehide", () => active?.cancel());
 document.querySelector("form")!.onsubmit = async event => {
   event.preventDefault();
-  sample.disabled = button.disabled = file.disabled = password.disabled = true;
+  if (active) {
+    active.cancel();
+    return;
+  }
+  sample.disabled = file.disabled = password.disabled = true;
+  button.textContent = "Cancel inspection";
   output.textContent = "Inspecting locally…";
+  const started = performance.now();
+  let previous = started;
+  let longestGap = 0;
+  function recordGap(now: number) {
+    longestGap = Math.max(longestGap, now - previous);
+    previous = now;
+  }
+  function sampleFrame() {
+    recordGap(performance.now());
+    frame = requestAnimationFrame(sampleFrame);
+  }
+  let frame = requestAnimationFrame(sampleFrame);
   try {
-    const pending = inspect(file.files?.[0], password.value);
+    active = startInspection({ selected: file.files?.[0], sample: sample.value, password: password.value });
     password.value = "";
-    output.textContent = await pending;
+    const reply = await active.promise;
+    recordGap(performance.now());
+    switch (reply.kind) {
+      case "inspected":
+        output.textContent = describe(reply) +
+          `\nElapsed: ${Math.round(previous - started)} ms · Longest frame gap: ${Math.round(longestGap)} ms`;
+        break;
+      case "oversized": output.textContent = "Choose a PDF up to 10 MiB."; break;
+      case "cancelled": output.textContent = "Inspection cancelled. No result."; break;
+      case "timeout": output.textContent = "Inspection timed out after 30 seconds. Result unknown."; break;
+      case "failed": output.textContent = "Inspection failed. Result unknown."; break;
+    }
   } catch {
     output.textContent = "Inspection failed. Result unknown.";
   } finally {
+    cancelAnimationFrame(frame);
+    active = undefined;
+    password.value = "";
     sample.disabled = Boolean(file.files?.length);
-    button.disabled = file.disabled = password.disabled = false;
+    file.disabled = password.disabled = false;
+    button.textContent = "Check integrity";
   }
 };

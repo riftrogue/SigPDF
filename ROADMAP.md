@@ -57,7 +57,20 @@ Other issuers, personal documents and phone behavior remain untested in this exe
 
 ## 3. Reliability (FR-01–07)
 
-**First hardening pass (0.0.4).** Synthetic regression tests cover truncated encrypted inputs, shared signature slots, malformed ranges, conflicting CMS attributes, embedded content and certificate and hashing budgets. These checks run after PDF.js opens the file. Parser isolation, cancellation, broader fuzzing, independent sample coverage and browser resource benchmarks remain open.
+**First hardening pass (0.0.4).** Synthetic regression tests cover truncated encrypted inputs, shared signature slots, malformed ranges, conflicting CMS attributes, embedded content and certificate and hashing budgets. These checks run after PDF.js opens the file. The local harness now runs each inspection in a disposable worker with cancellation and timeout handling. Broader fuzzing, independent samples and peak memory measurements remain open.
+
+**Android browser check.** The three encrypted samples produced the expected integrity, trust and overall decisions. In run order, the original RSA took 745 ms, the changed RSA 254 ms and the trusted ECDSA 234 ms. Longest observed frame gaps were 21, 20 and 20 ms respectively. Each measurement includes worker startup. One run per sample cannot isolate startup costs or establish performance across devices.
+
+**Synthetic benchmark.** Node 24.24.0 on Android arm64, seven runs per case after one warm-up, with garbage collection requested before each run. Values are medians.
+
+| Encrypted input | Verification (ms) | Heap change (MiB) | ArrayBuffer change (MiB) |
+| --- | ---: | ---: | ---: |
+| RSA | 16.8 | 5.82 | 0.05 |
+| Tampered RSA | 15.9 | 5.66 | 0.05 |
+| Trusted ECDSA | 23.9 | 2.13 | 0.03 |
+| ECDSA with 4 MiB of padding | 60.2 | 14.32 | 0.00 |
+
+Memory changes compare readings immediately before and after verification. Garbage collection can affect these numbers and peak memory remains unknown. Padding exercises larger signed spans with little additional PDF structure. These times exclude worker startup. Vite 8.4.4 built 3.94 kB of page JavaScript and a 2,227 kB worker (about 642 kB gzip), including the test samples.
 
 - Test valid, unsigned, encrypted, tampered, malformed and multiple-signature PDFs. Include invalid byte ranges and resource limits.
 - Use synthetic or appropriately authorised private fixtures. Never use real Aadhaar documents as fixtures.

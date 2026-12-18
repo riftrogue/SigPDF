@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Run local harness verification in a dedicated worker with cancellation, a 30-second timeout and elapsed time and frame gap measurements.
+- Add synthetic engine benchmarks and a smoke test for the bundled worker.
+
 ## 0.0.4 (development)
 
 - Treat shared signature slots as ambiguous. Limit cumulative signed spans to 64 MiB and reject excessive CMS certificate sets before path processing.

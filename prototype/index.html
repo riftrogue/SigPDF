@@ -11,7 +11,7 @@
   <main>
     <header>SigPDF <small>Local prototype</small></header>
     <h1>Check signed bytes</h1>
-    <p>Check whether the signed bytes match the signature. Path trust uses the device clock. Revocation and document revisions remain unchecked.</p>
+    <p>Check whether the signed bytes match the signature. Path trust uses the device clock. Incomplete checks keep validity unresolved.</p>
     <form autocomplete="off">
       <label for="sample">Built-in sample</label>
       <select id="sample">
@@ -27,7 +27,7 @@
       <input id="password" type="password" autocomplete="off" placeholder="Optional">
       <button disabled>Check integrity</button>
     </form>
-    <output role="status" aria-live="polite">Loading PDF reader…</output>
+    <output role="status" aria-live="polite">Loading test harness…</output>
   </main>
   <script type="module" src="./main.ts"></script>
 </body>

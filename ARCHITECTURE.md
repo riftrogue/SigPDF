@@ -128,7 +128,9 @@ The engine retains views of the original CRL bytes. It decodes up to 16 KiB of m
 
 ASN1.js decodes one CMS object with zero padding. PKI.js uses Web Crypto to check the concatenated original spans. The supported subfilters are `adbe.pkcs7.detached` and a subset of `ETSI.CAdES.detached`, each with one supported signer and a unique embedded certificate matching issuer and serial. Embedded payloads are rejected to prevent substitution of the signed PDF bytes. Tests cover direct signatures and CMS signed attributes. The engine returns the signer certificate and treats its name as untrusted.
 
-A cryptographic mismatch fails integrity. Unsupported profiles and inconclusive parsing or crypto errors cannot pass. A pass applies only to the declared spans. It cannot establish signature dictionary binding, PDF coverage, trust, time validity, revocation or permitted revisions. The path validator evaluates certificate trust separately. The prototype copies the signed spans into memory for Web Crypto and runs CMS parsing on the main thread.
+A cryptographic mismatch fails integrity. Unsupported profiles and inconclusive parsing or crypto errors cannot pass. A pass applies only to the declared spans. It cannot establish signature dictionary binding, PDF coverage, trust, time validity, revocation or permitted revisions. The path validator evaluates certificate trust separately. The local harness creates a dedicated module worker for each inspection. Its opt-in `@sigpdf/engine/worker` entry loads the local PDF.js handler in the same worker. The worker reads the selected file after a size check, assembles any sample trust store and runs the entire verification pipeline. Only structured results or failure states return to the page.
+
+The page terminates the worker on completion, failure, cancellation, page exit or a 30-second timer. Browser scheduling can delay the timer. This isolates synchronous parsing from page interactions without imposing a hard memory ceiling. Direct engine callers remain responsible for scheduling and cancellation.
 
 ### Detached CAdES certificate binding
 
