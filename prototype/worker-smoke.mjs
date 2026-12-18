@@ -77,8 +77,11 @@ if (!isMainThread) {
   }
   const { pdf } = JSON.parse(readFileSync(new URL("../packages/engine/tests/fixtures/trusted.json", import.meta.url)));
   const local = await run("trusted", "synthetic", new File([Buffer.from(pdf, "base64")], "local.pdf"));
-  assert.equal(local.sampleTrust, false);
-  assert.equal(local.result.signatures[0].trust, "indeterminate");
+  assert.equal(local.kind, "local");
+  assert.deepEqual(Object.keys(local).sort(), ["kind", "report"]);
+  assert.doesNotMatch(local.report, /local\.pdf|synthetic|SigPDF test signer|ByteRange|Contents/i);
+  assert.match(local.report, /Trust: indeterminate/);
+  assert.match(local.report, /Chain: issuer-missing/);
   assert.equal((await run("original", "", new Blob([new Uint8Array(10485761)]))).kind, "oversized");
   // Insert whitespace before the xref and update its offset. The old signed
   // range now covers different bytes, so this must fail integrity.
@@ -90,7 +93,7 @@ if (!isMainThread) {
     raw.slice(xref).replace(/startxref\s+\d+/, "startxref\n" + offset);
   const large = new File([Buffer.from(padded, "latin1")], "padded.pdf");
   assert.equal(large.size, size);
-  assert.equal((await run("original", "synthetic", large)).result.signatures[0].integrity, "failed");
+  assert.match((await run("original", "synthetic", large)).report, /Integrity: failed/);
   for (const kind of ["cancelled", "timeout"]) {
     // Keep a real watchdog while advancing the page timer deterministically.
     const watchdog = setTimeout(() => { throw new Error("Worker stalled"); }, 30000);

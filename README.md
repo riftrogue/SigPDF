@@ -2,7 +2,7 @@
 
 SigPDF is a general-purpose TypeScript engine for checking digital signatures in local PDFs. The initial focus is Indian government and DSC-signed documents. The planned offline-first PWA will process files on the device without uploads, accounts or telemetry.
 
-**Development version 0.0.5.** The engine checks signed bytes and current certificate paths for supported RSA and ECDSA profiles. Coverage, revision, timestamp and revocation checks are incomplete. The engine reports invalid or indeterminate results. Use synthetic documents for local testing.
+**Development version 0.0.6.** The engine checks signed bytes and current certificate paths for supported RSA and ECDSA profiles. Coverage, revision, timestamp and revocation checks are incomplete. The engine reports invalid or indeterminate results. Use synthetic documents for local testing.
 
 ## Repository layout
 
@@ -39,6 +39,8 @@ corepack pnpm phone
 ```
 
 The last command builds the local test harness and serves it at [127.0.0.1:4173](http://127.0.0.1:4173/). Leave the file picker empty and try the samples with password `synthetic`. The original should pass the integrity check and the modified copy should fail. Both use an untrusted self-signed certificate, so overall validity is invalid under the default policy. The third option, **Trusted test chain · ECDSA**, uses an isolated synthetic root. Expect passed integrity, trusted path and indeterminate overall validity. Selecting a local file always restores the normal trust store. The harness has no offline cache yet.
+
+For a selected file, the worker returns only fixed diagnostic labels and signature numbers. Review the text before using **Copy diagnostics**. This places the summary on the device clipboard. Keep the file, password and screenshots private. A missing signature is inconclusive. The report cannot establish whether a document belongs to a particular issuer.
 
 Keep the tab visible while checking the elapsed time and longest gap between animation callbacks. The measurement includes worker startup and the partial intervals at the beginning and end. Background tabs can inflate the gap. Try **Cancel inspection** during a run, then enter the password again and retry. The harness stops a job after 30 seconds.
 

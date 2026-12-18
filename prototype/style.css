@@ -14,3 +14,7 @@ button:disabled { opacity: .55 }
 output { margin-top: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; background: #e3f3ee }
 
 output { background: white }
+section { margin-top: 1.25rem }
+section p { margin: .4rem 0 .8rem; font-size: .92rem }
+textarea { display: block; width: 100%; padding: .8rem; border: 1px solid #8ba6a3; border-radius: .55rem; font: .9rem/1.5 monospace; color: inherit; resize: vertical }
+#feedback { display: block; margin-top: .5rem }

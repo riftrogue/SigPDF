@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.0.6 (development)
+
+- Restrict local diagnostics to fixed labels and signature numbers. Clarify inconclusive discovery.
+- Record independent integrity comparisons and a private Android compatibility check. Test evidence freshness boundaries and unresolved verdicts.
+
 ## 0.0.5 (development)
 
 - Count malformed signature slots against the 4 MiB allocation budget before decoding.

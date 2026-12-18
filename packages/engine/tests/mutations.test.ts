@@ -73,3 +73,16 @@ test("classic revision parser stops at depth and token limits", () => {
   expect(section("[" + "0 ".repeat(8188) + "]").objects.size).toBe(1);
   expect(() => section("[" + "0 ".repeat(8189) + "]")).toThrow("Unsupported PDF revision");
 });
+
+test("a signature field with only one byte span stays inconclusive", async () => {
+  const bytes = Buffer.from(original);
+  const key = bytes.indexOf("/ByteRange");
+  const start = bytes.indexOf("[", key);
+  const end = bytes.indexOf("]", start);
+  expect(key).toBeGreaterThan(0);
+  expect(end - start).toBeGreaterThan(7);
+  bytes.write("[ 0 516 ]".padEnd(end - start + 1), start, "ascii");
+  const result = await verifyPdf(bytes, { password: "synthetic" });
+  // PDF.js currently omits this malformed field. An empty discovery is inconclusive.
+  expect(result).toEqual({ status: "none-detected" });
+});

@@ -86,7 +86,9 @@ test("two genuine signatures cover different revisions of an encrypted PDF", asy
   if (mixed.status !== "inspected") throw new Error(mixed.status);
   const index = mixed.signatures.findIndex(s => s.coverage === "current-file");
   expect(mixed.signatures[index]?.failures).toEqual(["integrity-failed"]);
-  expect(mixed.signatures[1 - index]?.validity).toBe("indeterminate");
+  expect(mixed.signatures[1 - index]).toMatchObject({
+    coverage: "earlier-revision", integrity: "passed", validity: "indeterminate",
+  });
   expect(mixed.document).toEqual({
     validity: "invalid", invalidSignatureIndices: [index], unresolvedSignatureIndices: [0, 1],
   });

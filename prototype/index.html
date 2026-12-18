@@ -28,6 +28,13 @@
       <button disabled>Check integrity</button>
     </form>
     <output role="status" aria-live="polite">Loading test harness…</output>
+    <section hidden>
+      <label for="report">Local diagnostics</label>
+      <p>Share only this text. Keep your PDF, password and screenshots private.</p>
+      <textarea id="report" readonly autocomplete="off" rows="15"></textarea>
+      <button type="button" id="copy">Copy diagnostics</button>
+      <span role="status" id="feedback"></span>
+    </section>
   </main>
   <script type="module" src="./main.ts"></script>
 </body>

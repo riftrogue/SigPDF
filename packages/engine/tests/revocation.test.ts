@@ -1,5 +1,5 @@
 import { X509Certificate } from "node:crypto";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { BitString, Constructed, Enumerated, GeneralizedTime, Integer, OctetString, Primitive, Sequence } from "asn1js";
 import {
   Attribute, AuthorityKeyIdentifier, BasicOCSPResponse, CertificateRevocationList, CertID, Extension,
@@ -14,7 +14,8 @@ const extension = (extnID: string, extnValue: ArrayBuffer) => new Extension({ ex
 
 async function evidence(source: string, mode: string, issuer: Certificate, subject: Certificate, key: CryptoKeyPair) {
   const now = Math.floor(Date.now() / 1000) * 1000;
-  const start = new Date(now - (mode === "old" ? 9 * 86400000 : 60000));
+  const age = mode === "old" ? 9 * 86400000 : mode === "boundary" ? 7 * 86400000 : 60000;
+  const start = new Date(now - age);
   const end = new Date(now + (mode === "expired" ? -10000 : 60000));
   const signingKey = mode === "forged" ? await ecKeys() : key;
   if (source === "crl") {
@@ -234,5 +235,31 @@ test.each([
     integrity: "passed", trust: "trusted", adobeRevocation: "evaluated", revocation,
     validity: revocation === "revoked" ? "invalid" : "indeterminate",
     revocationChecks: [{ origin: "adobe", source: "crl", status }],
+  });
+});
+
+test.each(["crl", "ocsp"])("%s freshness includes exactly seven days but no extra millisecond", async source => {
+  // Evidence timestamps use whole seconds. Both nextUpdate values are still in the future.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const now = Date.UTC(2026, 11, 18);
+    vi.setSystemTime(now);
+    expect(await inspect(source, "boundary")).toMatchObject({
+      revocation: "good", revocationChecks: [{ status: "good" }],
+    });
+    vi.setSystemTime(now + 1);
+    expect(await inspect(source, "boundary")).toMatchObject({
+      revocation: "unknown", revocationChecks: [{ status: "stale" }],
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a trusted current path without status evidence or a timestamp stays unresolved", async () => {
+  expect(await inspect("crl", "missing")).toMatchObject({
+    integrity: "passed", trust: "trusted", coverage: "current-file", modifications: "no-later-bytes",
+    revocation: "unknown", revocationReason: "missing", timestamp: "absent",
+    validity: "indeterminate", failures: [], unresolved: ["revocation-unknown", "timestamp-absent"],
   });
 });

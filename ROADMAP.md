@@ -55,6 +55,26 @@ A single Node 24.24.0 Android arm64 comparison on the third file used the same 2
 
 Other issuers, personal documents and phone behavior remain untested in this exercise. Automated tests use synthetic chains and a test-only substitute pin.
 
+### Independent integrity comparison (0.0.5)
+
+On 2026-12-18, Node 24 inspected the three Gazette files above and eleven [pyHanko test PDFs at a fixed revision](https://github.com/MatthiasValvekens/pyHanko/tree/ea89c625322a49b8f6a16f5f57f036bf636447c4/internal/common-test-utils/src/pyhanko_testing_commons/test_data/data/pdf). The Gazette server's TLS chain failed local validation. Only downloads matching the three previously recorded SHA-256 hashes were processed. Downloads were separate from verification, with fetch blocked during inspection. No PDFs were saved.
+
+For an independent check, a local script read literal four-integer byte ranges and contiguous hex gaps directly from the original bytes. It passed the detached CMS and concatenated spans to [OpenSSL CMS_verify](https://docs.openssl.org/3.5/man3/CMS_verify/) with `CMS_BINARY` and `CMS_NO_SIGNER_CERT_VERIFY`. This cross-check covers cryptographic integrity only. Certificate paths, timestamps, revision semantics and PDF field discovery need separate evidence.
+
+| Public inputs | Observations |
+| --- | --- |
+| Three Gazette files | Both checks passed all three originals. SigPDF reported trusted paths, unknown revocation, absent timestamps and indeterminate validity. |
+| `minimal-signed-twice-both-created`, `minimal-signed-twice-no-sig-type`, `minimal-two-fields-signed-twice` | Both checks passed all six signatures. Replacing a space with a tab in the second byte range declaration broke only the later signature in each PDF. |
+| `sig-no-signed-attrs`, `certified-with-indirect-refs-in-dir`, `coverage-anomalies/tail-uncovered` | Both checks passed the three signatures. Changing the last byte outside the declared spans in the tail fixture preserved integrity. SigPDF kept coverage indeterminate. |
+| `pades-with-old-style-signing-cert-attr` | OpenSSL passed the original CMS and rejected the changed copy. SigPDF reported unsupported integrity for both under its restricted CAdES profile. |
+| Other `coverage-anomalies` inputs | SigPDF returned indeterminate integrity for `base`, unsupported for `signature-gap-too-big` and `weird-byterange`, and inconclusive `none-detected` for `one-byterange`. The independent check produced no usable verdict on these four. |
+
+Changing the PDF version digit at offset 7 in a copy of each file caused all 12 signatures with comparable verdicts to fail in both implementations. The five other signatures or fields are excluded from that count. No overall validity claim follows from this comparison.
+
+### Android e-Aadhaar observation (0.0.6)
+
+One privately tested e-Aadhaar opened on Android. Its detached RSA SHA-256 signature passed integrity and path trust with current-file coverage and no later bytes. Revocation evidence was missing and the signature timestamp absent. Validity remained indeterminate. The sanitized report cannot establish UIDAI identity or compatibility across issuers. No personal file or identifiers were collected. e-PAN remains untested.
+
 ## 3. Reliability (FR-01–07)
 
 **First hardening pass (0.0.4).** Synthetic regression tests cover truncated encrypted inputs, shared signature slots, malformed ranges, conflicting CMS attributes, embedded content and certificate and hashing budgets. These checks run after PDF.js opens the file. The local harness now runs each inspection in a disposable worker with cancellation and timeout handling. Broader fuzzing, independent samples and peak memory measurements remain open.

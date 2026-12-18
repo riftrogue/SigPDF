@@ -2,6 +2,7 @@ import type { VerificationResult } from "@sigpdf/engine";
 
 export type Request = { selected: File | undefined; sample: string; password: string };
 export type Reply =
+  | { kind: "local"; report: string }
   | { kind: "inspected"; result: VerificationResult; sampleTrust: boolean }
   | { kind: "oversized" | "failed" };
 type Outcome = Reply | { kind: "cancelled" | "timeout" };
