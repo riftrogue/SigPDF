@@ -2,7 +2,15 @@
 
 SigPDF is a general-purpose TypeScript engine for checking digital signatures in local PDFs. The initial focus is Indian government and DSC-signed documents. The planned offline-first PWA will process files on the device without uploads, accounts or telemetry.
 
-**Development version 0.0.3.** The prototype checks signed bytes and current certificate paths for supported RSA and ECDSA profiles. Coverage, revision, timestamp and revocation checks are incomplete. Use synthetic test documents only.
+**Development version 0.0.3.** The engine checks signed bytes and current certificate paths for supported RSA and ECDSA profiles. Coverage, revision, timestamp and revocation checks are incomplete. The engine reports invalid or indeterminate results. Use synthetic documents for local testing.
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| [packages/engine](packages/engine) | Standalone TypeScript verification engine, tests and synthetic fixtures |
+| [resources/trust-store](resources/trust-store) | Public certificate, provenance and offline bundle generator |
+| [prototype](prototype) | Local browser test harness for phones and desktops. The production PWA is planned. |
 
 ## Local development
 
@@ -10,6 +18,19 @@ The workspace was tested with Node 24 and the pnpm version pinned in `package.js
 
 ```sh
 corepack pnpm install --frozen-lockfile
+```
+
+To check the engine independently of the browser harness, run the following from the workspace root.
+
+```sh
+corepack pnpm exec tsc --noEmit
+node resources/trust-store/bundle.mjs --check
+corepack pnpm exec vitest run packages/engine/tests
+```
+
+### Full workspace and local browser testing
+
+```sh
 corepack pnpm typecheck
 corepack pnpm test
 corepack pnpm phone
@@ -66,7 +87,7 @@ See the [public Gazette compatibility observations](ROADMAP.md#public-gazette-co
 | `untrusted` | A required path check failed, such as expiry or an unconfigured self-signed endpoint. |
 | `indeterminate` | No failure was established and a required check remains unresolved. |
 
-Trust is relative to the configured store and the [limited path policy](ARCHITECTURE.md#current-time-certificate-path-validation). Revocation remains unknown. The engine cannot establish signing-time validity or full PDF validity. The default root still awaits out-of-band confirmation.
+Trust is relative to the configured store and the [limited path policy](ARCHITECTURE.md#current-time-certificate-path-validation). Revocation remains unknown without sufficient verified evidence. The engine cannot establish signing-time validity or full PDF validity. The default root still awaits out-of-band confirmation.
 
 ## Project references
 

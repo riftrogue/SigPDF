@@ -10,3 +10,12 @@ coverage/
 
 # Keep local documents out of version control by default.
 *.[pP][dD][fF]
+
+# Local signing keys and credential containers. Public trust anchors live in resources/trust-store/.
+*.[kK][eE][yY]
+*.[pP]12
+*.[pP][fF][xX]
+*.[jJ][kK][sS]
+*.[kK][eE][yY][sS][tT][oO][rR][eE]
+*.[pP][eE][mM]
+!resources/trust-store/*.pem
