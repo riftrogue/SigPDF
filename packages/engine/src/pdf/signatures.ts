@@ -13,7 +13,10 @@ export type Discovery =
   | { status: "candidates"; signatures: Candidate[] }
   | { status: "none-detected" | "discovery-failed" | "limit-exceeded" };
 
-function extract(bytes: Uint8Array, metadata: object): Candidate {
+const maxSlot = 256 * 1024;
+const maxTotal = 4 * 1024 * 1024;
+
+function extract(bytes: Uint8Array, metadata: object, remaining: number): Candidate | "limit-exceeded" {
   const unsupported = { status: "unsupported" } as const;
   if (!("byteRange" in metadata)) return unsupported;
   const range = metadata.byteRange;
@@ -21,7 +24,7 @@ function extract(bytes: Uint8Array, metadata: object): Candidate {
     return unsupported;
   }
   const [zero, start, end, length] = range;
-  if (zero !== 0 || start <= 0 || end - start < 4 || end - start > 262146 ||
+  if (zero !== 0 || start <= 0 || end - start < 4 || end - start > 2 * maxSlot + 2 ||
       length <= 0 || end > bytes.length - length) return unsupported;
 
   // Encrypted PDFs may yield decrypted garbage via PDF.js getSignatureData.
@@ -29,7 +32,9 @@ function extract(bytes: Uint8Array, metadata: object): Candidate {
   const prefix = String.fromCharCode(...bytes.subarray(Math.max(0, start - 64), start));
   if (!/\/Contents[\0\t\n\f\r ]*$/.test(prefix) ||
       bytes[start] !== 60 || bytes[end - 1] !== 62 || (end - start) % 2) return unsupported;
-  const contents = new Uint8Array((end - start - 2) / 2);
+  const size = (end - start - 2) / 2;
+  if (size > remaining) return "limit-exceeded";
+  const contents = new Uint8Array(size);
   for (let i = 0; i < contents.length; i++) {
     const offset = start + 1 + i * 2;
     const high = hexDigit(bytes[offset]!);
@@ -58,7 +63,15 @@ export async function discoverSignatures(
     // PDF.js can silently skip malformed fields. Never infer "unsigned" here.
     if (!metadata?.length) return { status: "none-detected" };
     if (metadata.length > 32) return { status: "limit-exceeded" };
-    return { status: "candidates", signatures: metadata.map(item => extract(bytes, item)) };
+    const signatures: Candidate[] = [];
+    let remaining = maxTotal;
+    for (const item of metadata) {
+      const candidate = extract(bytes, item, remaining);
+      if (candidate === "limit-exceeded") return { status: "limit-exceeded" };
+      if (candidate.status === "extracted") remaining -= candidate.contents.length;
+      signatures.push(candidate);
+    }
+    return { status: "candidates", signatures };
   } catch {
     return { status: "discovery-failed" };
   }

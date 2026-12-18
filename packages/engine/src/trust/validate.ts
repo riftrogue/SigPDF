@@ -1,6 +1,7 @@
 import { BitString, fromDER } from "asn1js";
 import { BasicConstraints, Certificate, ExtKeyUsage } from "pkijs";
 import type { CertificateChain, PathValidation, TrustIssue } from "../types.ts";
+import { bundled } from "./bundled.ts";
 import type { LoadedStore } from "./store.ts";
 
 const basicConstraints = "2.5.29.19";
@@ -9,9 +10,11 @@ const extendedKeyUsage = "2.5.29.37";
 const ocspSigning = "1.3.6.1.5.5.7.3.9";
 const timeStamping = "1.3.6.1.5.5.7.3.8";
 const documentSigning = "1.3.6.1.5.5.7.3.36";
+// CCA interoperability guidelines, document-signing EKUs in subscriber profiles.
+const ccaDocumentSigning = new Set(["1.3.6.1.4.1.311.10.3.12", "1.2.840.113583.1.1.5"]);
 const unsupportedConstraints = new Set(["2.5.29.30", "2.5.29.33", "2.5.29.36", "2.5.29.54"]);
 
-function checkExtensions(cert: Certificate, index: number, subordinateCAs: number, issues: TrustIssue[], purpose: string) {
+function checkExtensions(cert: Certificate, index: number, subordinateCAs: number, issues: TrustIssue[], purpose: string, ccaLeaf = false) {
   const seen = new Set<string>();
   let ca = false;
   for (const ext of cert.extensions ?? []) {
@@ -58,7 +61,8 @@ function checkExtensions(cert: Certificate, index: number, subordinateCAs: numbe
         ? ext.critical && purposes.length === 1 && purposes[0] === timeStamping
         : index === 0 && purpose === ocspSigning ? purposes.includes(ocspSigning)
         : purposes.includes(purpose) || purposes.includes("2.5.29.37.0");
-      if (!allowed) {
+      const legacySigning = ccaLeaf && !ext.critical && purposes.some(oid => ccaDocumentSigning.has(oid));
+      if (!allowed && !legacySigning) {
         report("extended-key-usage");
       }
     }
@@ -82,6 +86,7 @@ export function permitsOcsp(responder: Certificate, issuers: readonly Certificat
 export function validatePath(chain: CertificateChain, store: LoadedStore, now: Date, role: "document" | "timestamp" = "document"): PathValidation {
   const issues: TrustIssue[] = [];
   const last = chain.certificates.length - 1;
+  let ccaDocumentPath = false;
   if (store.info.status !== "loaded") {
     issues.push({ code: store.info.status === "disabled" ? "store-disabled" : "store-unavailable" });
   } else if (chain.status === "anchor-found") {
@@ -90,6 +95,9 @@ export function validatePath(chain: CertificateChain, store: LoadedStore, now: D
       a.fingerprintSha256 === chain.anchor.fingerprintSha256 &&
       end?.length === a.bytes.length && a.bytes.every((byte, i) => end[i] === byte));
     if (!pinned) issues.push({ code: "anchor-missing" });
+    // A caller-controlled ID or a matching issuer name cannot select this profile.
+    ccaDocumentPath = pinned && role === "document" && bundled.anchors.some(anchor =>
+      anchor.id === "cca-india-2022" && anchor.fingerprintSha256 === chain.anchor?.fingerprintSha256);
   } else if (chain.status === "self-signed-end") {
     issues.push({ code: "untrusted-root", certificateIndex: last });
   } else {
@@ -112,7 +120,8 @@ export function validatePath(chain: CertificateChain, store: LoadedStore, now: D
       } else if (now.getTime() > end) {
         issues.push({ code: "expired", certificateIndex: index });
       }
-      checkExtensions(cert, index, subordinateCAs, issues, role === "timestamp" ? timeStamping : documentSigning);
+      checkExtensions(cert, index, subordinateCAs, issues, role === "timestamp" ? timeStamping : documentSigning,
+        ccaDocumentPath && index === 0);
       // Path length excludes the target and self-issued intermediates.
       if (index > 0 && !cert.issuer.isEqual(cert.subject.valueBeforeDecode)) subordinateCAs++;
     } catch {

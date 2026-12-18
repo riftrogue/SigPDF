@@ -41,3 +41,21 @@ test("rejects overlapping, out-of-bounds, fractional and mismatched gaps", async
     status: "candidates", signatures: ranges.map(() => ({ status: "unsupported" })),
   });
 });
+
+test("accepts larger padded slots without increasing the aggregate decoded budget", async () => {
+  const size = 256 * 1024;
+  const bytes = Buffer.from("/Contents <" + "00".repeat(size) + "> tail");
+  const byteRange = [0, 10, bytes.length - 5, 5];
+  const getSignatures = async () => [{ byteRange }];
+  const found = await discoverSignatures({ getSignatures }, bytes);
+  if (found.status !== "candidates") throw new Error(found.status);
+  const candidate = found.signatures[0]!;
+  if (candidate.status !== "extracted") throw new Error(candidate.status);
+  expect(candidate.contents.length).toBe(size);
+  expect(await discoverSignatures({ getSignatures: async () => Array(17).fill({ byteRange }) }, bytes))
+    .toEqual({ status: "limit-exceeded" });
+  const longer = Buffer.from("/Contents <" + "00".repeat(size + 1) + "> tail");
+  expect(await discoverSignatures({
+    getSignatures: async () => [{ byteRange: [0, 10, longer.length - 5, 5] }],
+  }, longer)).toEqual({ status: "candidates", signatures: [{ status: "unsupported" }] });
+});

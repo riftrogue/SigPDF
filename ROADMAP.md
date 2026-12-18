@@ -39,6 +39,18 @@ The user observed all three expected results on Android over loopback. Only the 
 
 These runs used synthetic certificates. They do not establish compatibility with issued documents or browser support for every tested Node algorithm.
 
+### Public Gazette compatibility observations
+
+On 2026-12-18, Node 24 inspected three public Gazette of India PDFs in memory using the development bundle. Fetch was blocked during verification. No PDFs were retained as fixtures. These are observations for the retrieved bytes and device date only.
+
+| Public document | SHA-256 of PDF | Result |
+| --- | --- | --- |
+| [2025/267054](https://egazette.gov.in/WriteReadData/2025/267054.pdf) | `571c115058581a42227e5552e772b976ffcba66a4c7a999f6b9d87cdac175408` | Integrity passed, path trusted, validity indeterminate |
+| [2026/271167](https://egazette.gov.in/WriteReadData/2026/271167.pdf) | `cff468b690eb5a1df02598e5347b69e14efbc5339a4746cb54c5385f2a3b8261` | Integrity passed, path trusted, validity indeterminate |
+| [2026/270230](https://egazette.gov.in/WriteReadData/2026/270230.pdf) | `1d7e6985d7ee6e6d998dba27f655d694b88468b3e96a1ad3b404fa990d587fdf` | Extracted 230,935 bytes, CMS node limit reached, validity indeterminate |
+
+The first two used RSA PKCS#1 v1.5 with SHA-256 and the same SignX hierarchy ending at CCA India 2022. Neither had a supported signature timestamp or confirmed revocation status. Changing one signed header byte in each copy caused integrity failure. The third exceeded the ASN.1 budget even after increasing the single-slot limit. A larger diagnostic parse used roughly 60 MiB of additional Node heap in one run. Profile memory before considering a higher limit. Other issuers, personal documents and phone behavior remain untested in this exercise. Automated tests use synthetic chains and a test-only substitute pin.
+
 ## 3. Reliability (FR-01–07)
 
 - Test valid, unsigned, encrypted, tampered, malformed and multiple-signature PDFs. Include invalid byte ranges and resource limits.

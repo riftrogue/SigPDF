@@ -52,7 +52,7 @@ Each signature reports `coverage`, `modifications`, `laterUpdates` and `modifica
 
 ## Offline trust store
 
-The engine uses the bundled [CCA India 2022 root](resources/trust-store/README.md) by default. Pass `{ trustStore: null }` for embedded certificates only, or supply a versioned `TrustStore` to replace the bundle for one verification. Use only application-controlled roots. Each entry takes an ID, DER certificate bytes and an uppercase colon-separated SHA-256 fingerprint.
+See the [public Gazette compatibility observations](ROADMAP.md#public-gazette-compatibility-observations) for tested Indian certificate paths and remaining limits. The engine uses the bundled [CCA India 2022 root](resources/trust-store/README.md) by default. Pass `{ trustStore: null }` for embedded certificates only, or supply a versioned `TrustStore` to replace the bundle for one verification. Use only application-controlled roots. Each entry takes an ID, DER certificate bytes and an uppercase colon-separated SHA-256 fingerprint.
 
 `signature.trustStore` reports whether the store loaded. A chain with status `anchor-found` reached an exact configured root. Inspect `signature.chain.anchor` for the ID and fingerprint. Missing intermediates can still prevent a match.
 

@@ -66,3 +66,12 @@ test("checks CMS signed attributes and detects a changed digest", async () => {
   bytes[2] ^= 1;
   expect((await verifyIntegrity(bytes, item)).integrity).toBe("failed");
 });
+
+test("reports the CMS node budget without treating exhaustion as a bad signature", async () => {
+  const bytes = sampleBytes(false);
+  const item = await candidate(bytes);
+  const contents = Buffer.from("30822000" + "0500".repeat(4096), "hex");
+  expect(await verifyIntegrity(bytes, { ...item, contents })).toMatchObject({
+    integrity: "indeterminate", cmsLimit: "node-count", timestamp: "unchecked",
+  });
+});

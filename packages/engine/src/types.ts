@@ -55,6 +55,7 @@ export type TimestampResult = {
 
 export type IntegrityResult = TimestampResult & {
   algorithm?: SignatureAlgorithm;
+  cmsLimit?: "node-count" | "nesting-depth";
   chain: CertificateChain;
   integrity: "passed" | "failed" | "unsupported" | "indeterminate";
   signer?: SignerCertificate;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognize selected CCA subscriber document-signing purposes on paths to the pinned CCA India 2022 root. Record public Gazette compatibility results.
+- Accept signature slots up to 256 KiB with a 4 MiB combined limit. Report CMS node and nesting limits separately from cryptographic failures.
 - Read global OCSP and CRL streams from supported PDF security stores and verify directly authorized delegated OCSP responders offline. Report each observation’s origin.
 - Summarize inspected documents and report every conclusive failure and unresolved check per signature. Preserve mixed results across multiple signatures.
 - Check issuer-signed OCSP responses and full CRLs embedded in CMS offline. Report per-certificate observations and reject verified revocations independently of signed-byte integrity.

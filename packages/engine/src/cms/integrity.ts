@@ -29,7 +29,13 @@ export async function verifyIntegrity(
   try {
     // Decode one CMS object. Only zero-filled reservation space may follow it.
     const decoded = fromBER(item.contents, { maxDepth: 32, maxNodes: 4096 });
-    if (decoded.offset <= 0 || item.contents.subarray(decoded.offset).some(b => b !== 0)) return unknown;
+    if (decoded.offset <= 0) {
+      // ASN1.js reports parser limits as strings. Unrecognized errors remain indeterminate.
+      if (decoded.result.error === "Maximum ASN.1 node count exceeded") return { ...unknown, cmsLimit: "node-count" };
+      if (decoded.result.error === "Maximum ASN.1 nesting depth exceeded") return { ...unknown, cmsLimit: "nesting-depth" };
+      return unknown;
+    }
+    if (item.contents.subarray(decoded.offset).some(b => b !== 0)) return unknown;
     const info = new ContentInfo({ schema: decoded.result });
     if (info.contentType !== "1.2.840.113549.1.7.2") return unsupported;
     const cms = new SignedData({ schema: info.content });
