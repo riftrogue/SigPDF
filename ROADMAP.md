@@ -59,6 +59,8 @@ Other issuers, personal documents and phone behavior remain untested in this exe
 
 **First hardening pass (0.0.4).** Synthetic regression tests cover truncated encrypted inputs, shared signature slots, malformed ranges, conflicting CMS attributes, embedded content and certificate and hashing budgets. These checks run after PDF.js opens the file. The local harness now runs each inspection in a disposable worker with cancellation and timeout handling. Broader fuzzing, independent samples and peak memory measurements remain open.
 
+**Hardening in 0.0.5.** Deterministic mutations cover both signed spans, range endpoints and CMS headers. Boundary tests cover classic revision nesting, token counts and malformed slot allocations. The Node smoke test runs the built worker on a 10 MiB synthetic PDF and tests cancellation and simulated timeout after reading the file. A fresh worker verifies the original sample after each interruption. Phone interruption testing remains open.
+
 **Android browser check.** The three encrypted samples produced the expected integrity, trust and overall decisions. In run order, the original RSA took 745 ms, the changed RSA 254 ms and the trusted ECDSA 234 ms. Longest observed frame gaps were 21, 20 and 20 ms respectively. Each measurement includes worker startup. One run per sample cannot isolate startup costs or establish performance across devices.
 
 **Synthetic benchmark.** Node 24.24.0 on Android arm64, seven runs per case after one warm-up, with garbage collection requested before each run. Values are medians.

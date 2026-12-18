@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
+import { mock } from "node:test";
+import { startInspection } from "./run.ts";
 
 if (!isMainThread) {
   const events = new EventTarget();
@@ -14,6 +16,17 @@ if (!isMainThread) {
   });
   await import(workerData);
   parentPort.once("message", data => {
+    if (data.selected) {
+      const file = data.selected;
+      data.selected = {
+        size: file.size,
+        async arrayBuffer() {
+          const bytes = await file.arrayBuffer();
+          parentPort.postMessage({ read: bytes.byteLength });
+          return bytes;
+        },
+      };
+    }
     const event = new MessageEvent("message", { data });
     events.dispatchEvent(event);
     globalThis.onmessage(event);
@@ -22,22 +35,36 @@ if (!isMainThread) {
   const assets = new URL("./dist/assets/", import.meta.url);
   const bundle = readdirSync(assets).find(name => /^verify\.worker-.*\.js$/.test(name));
   assert.ok(bundle, "Build the prototype first");
-  async function run(sample, password = "synthetic", selected) {
-    const worker = new Worker(new URL(import.meta.url), { workerData: new URL(bundle, assets).href });
-    const timer = setTimeout(() => worker.terminate(), 30000);
-    try {
-      return await new Promise((resolve, reject) => {
-        worker.on("error", reject);
-        worker.on("exit", () => reject(new Error("Worker exited without a reply")));
-        worker.on("message", data => {
-          if (data.channel === "sigpdf") resolve(data.reply);
-        });
-        worker.postMessage({ sample, password, selected });
+  // Adapt Node threads to the page controller. Signal after reading the file
+  // so interruption tests cannot pass by cancelling worker startup.
+  let current;
+  globalThis.Worker = class extends Worker {
+    constructor() {
+      super(new URL(import.meta.url), { workerData: new URL(bundle, assets).href });
+      current = this;
+      this.on("error", error => { throw error; });
+      this.on("message", data => {
+        if (data.read !== undefined) this.onread?.(data.read);
+        else this.onmessage?.({ data });
       });
-    } finally {
-      clearTimeout(timer);
-      await worker.terminate();
     }
+    terminate() {
+      this.stopped = super.terminate();
+      return this.stopped;
+    }
+  };
+  async function run(sample, password = "synthetic", selected, interrupt) {
+    const job = startInspection({ sample, password, selected });
+    const worker = current;
+    worker.onread = size => {
+      assert.ok(size <= 10 * 1024 * 1024);
+      if (interrupt === "cancelled") job.cancel();
+      if (interrupt === "timeout") mock.timers.tick(30000);
+    };
+    const reply = await job.promise;
+    assert.ok(worker.stopped);
+    await worker.stopped;
+    return reply;
   }
   assert.equal((await run("original", "")).result.status, "password-required");
   assert.equal((await run("original", "wrong")).result.status, "incorrect-password");
@@ -53,5 +80,28 @@ if (!isMainThread) {
   assert.equal(local.sampleTrust, false);
   assert.equal(local.result.signatures[0].trust, "indeterminate");
   assert.equal((await run("original", "", new Blob([new Uint8Array(10485761)]))).kind, "oversized");
-  console.log("Built worker passed all seven synthetic cases");
+  // Insert whitespace before the xref and update its offset. The old signed
+  // range now covers different bytes, so this must fail integrity.
+  const raw = Buffer.from(pdf, "base64").toString("latin1");
+  const xref = Number(/startxref\s+(\d+)/.exec(raw)[1]);
+  const size = 10 * 1024 * 1024;
+  const offset = size - (raw.length - xref) - (String(size).length - String(xref).length);
+  const padded = raw.slice(0, xref).padEnd(offset, " ") +
+    raw.slice(xref).replace(/startxref\s+\d+/, "startxref\n" + offset);
+  const large = new File([Buffer.from(padded, "latin1")], "padded.pdf");
+  assert.equal(large.size, size);
+  assert.equal((await run("original", "synthetic", large)).result.signatures[0].integrity, "failed");
+  for (const kind of ["cancelled", "timeout"]) {
+    // Keep a real watchdog while advancing the page timer deterministically.
+    const watchdog = setTimeout(() => { throw new Error("Worker stalled"); }, 30000);
+    try {
+      mock.timers.enable({ apis: ["setTimeout"] });
+      assert.equal((await run("original", "synthetic", large, kind)).kind, kind);
+    } finally {
+      mock.timers.reset();
+      clearTimeout(watchdog);
+    }
+    assert.equal((await run("original")).result.signatures[0].integrity, "passed");
+  }
+  console.log("Worker checks passed, including 10 MiB input, cancellation, timeout and retries");
 }

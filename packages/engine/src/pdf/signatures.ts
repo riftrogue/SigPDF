@@ -18,7 +18,7 @@ const maxTotal = 4 * 1024 * 1024;
 // Sequential verification limits peak allocations but still hashes each revision.
 const maxSignedBytes = 64 * 1024 * 1024;
 
-function extract(bytes: Uint8Array, metadata: object, remaining: number): Candidate | "limit-exceeded" {
+function extract(bytes: Uint8Array, metadata: object, allocation: { remaining: number }): Candidate | "limit-exceeded" {
   const unsupported = { status: "unsupported" } as const;
   if (!metadata || typeof metadata !== "object" || !("byteRange" in metadata)) return unsupported;
   const range = metadata.byteRange;
@@ -35,7 +35,9 @@ function extract(bytes: Uint8Array, metadata: object, remaining: number): Candid
   if (!/\/Contents[\0\t\n\f\r ]*$/.test(prefix) ||
       bytes[start] !== 60 || bytes[end - 1] !== 62 || (end - start) % 2) return unsupported;
   const size = (end - start - 2) / 2;
-  if (size > remaining) return "limit-exceeded";
+  if (size > allocation.remaining) return "limit-exceeded";
+  // Charge before decoding, even when the last hex digit is malformed.
+  allocation.remaining -= size;
   const contents = new Uint8Array(size);
   for (let i = 0; i < contents.length; i++) {
     const offset = start + 1 + i * 2;
@@ -69,12 +71,11 @@ export async function discoverSignatures(
     if (metadata.length > 32) return { status: "limit-exceeded" };
     const signatures: Candidate[] = [];
     const slots = new Map<number, number>();
-    let remaining = maxTotal;
+    const allocation = { remaining: maxTotal };
     for (const item of metadata) {
-      const candidate = extract(bytes, item, remaining);
+      const candidate = extract(bytes, item, allocation);
       if (candidate === "limit-exceeded") return { status: "limit-exceeded" };
       if (candidate.status === "extracted") {
-        remaining -= candidate.contents.length;
         // A single contiguous hex slot cannot independently identify multiple fields.
         const start = candidate.byteRange[1];
         const previous = slots.get(start);

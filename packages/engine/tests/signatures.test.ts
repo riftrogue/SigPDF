@@ -101,3 +101,14 @@ test("too many fields and parser exceptions cannot look like empty discovery", a
   expect(await discoverSignatures({ getSignatures: async () => { throw new Error("failed"); } }, bytes))
     .toEqual({ status: "discovery-failed" });
 });
+
+test("malformed hex still consumes the allocation budget, which resets per discovery", async () => {
+  const bytes = Buffer.from("/Contents <" + "00".repeat(256 * 1024 - 1) + "0Z> tail");
+  const field = { byteRange: [0, 10, bytes.length - 5, 5] };
+  const inspectSlots = (count: number) =>
+    discoverSignatures({ getSignatures: async () => Array(count).fill(field) }, bytes);
+  expect((await inspectSlots(16)).status).toBe("candidates");
+  expect((await inspectSlots(17)).status).toBe("limit-exceeded");
+  bytes[bytes.length - 7] = 48;
+  expect(await inspectSlots(1)).toMatchObject({ signatures: [{ status: "extracted" }] });
+});
