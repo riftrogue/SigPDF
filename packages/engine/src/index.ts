@@ -1,3 +1,4 @@
+import { readDss } from "./pdf/dss.ts";
 import { decideSignature, summarizeDocument } from "./verification/decision.ts";
 import { checkRevocation } from "./revocation/check.ts";
 import { checkPermissions } from "./pdf/permissions.ts";
@@ -37,12 +38,13 @@ export async function verifyPdf(
       const found = await discoverSignatures(opened.document, bytes);
       if (found.status !== "candidates") return found;
       const local = await store;
+      const dss = readDss(bytes);
       const signatures: SignatureResult[] = [];
       // Verify sequentially to avoid allocating a full signed buffer per signer at once.
       for (const item of found.signatures) {
         const { evidence, ...check } = await verifyIntegrity(bytes, item, local.anchors, await timestampStore, now);
         const path = validatePath(check.chain, local, now);
-        const status = await checkRevocation(evidence, check.chain, path.trust, now);
+        const status = await checkRevocation(evidence, dss, check.chain, path.trust, now);
         const revision = analyzeRevision(bytes, item);
         if (check.integrity === "passed") checkPermissions(bytes, item, revision);
         const observations = {

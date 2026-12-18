@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Read global OCSP and CRL streams from supported PDF security stores and verify directly authorized delegated OCSP responders offline. Report each observation’s origin.
 - Summarize inspected documents and report every conclusive failure and unresolved check per signature. Preserve mixed results across multiple signatures.
 - Check issuer-signed OCSP responses and full CRLs embedded in CMS offline. Report per-certificate observations and reject verified revocations independently of signed-byte integrity.
 - Check embedded RFC 3161 signature timestamp tokens and their authority paths for a limited profile. Report missing tokens as `absent` after successful inspection.

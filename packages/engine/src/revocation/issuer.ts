@@ -3,7 +3,8 @@ import {
   AuthorityKeyIdentifier, BasicOCSPResponse, CertID, getCrypto, OCSPResponse, RelativeDistinguishedNames,
   type Certificate, type CertificateRevocationList, type OtherRevocationInfoFormat,
 } from "pkijs";
-import { digest, signatureAlgorithm } from "../crypto/algorithms.ts";
+import { permitsOcsp } from "../trust/validate.ts";
+import { digest, signatureAlgorithm, supportedLink } from "../crypto/algorithms.ts";
 import type { RevocationCheck } from "../types.ts";
 
 type Status = RevocationCheck["status"];
@@ -54,9 +55,18 @@ export async function checkCrl(
   return start >= subject.notBefore.value ? "good" : "unknown";
 }
 
+// RFC 6960 section 4.2.2.2.1. Without no-check the responder itself needs
+// independent revocation evidence, which this offline profile cannot supply.
+function noCheck(cert: Certificate) {
+  const ext = cert.extensions?.find(e => e.extnID === "1.3.6.1.5.5.7.48.1.5");
+  const der = ext?.extnValue.valueBlock.valueHexView;
+  return !ext?.critical && der?.length === 2 && der[0] === 5 && der[1] === 0;
+}
+
 export async function checkOcsp(
-  item: OtherRevocationInfoFormat, subject: Certificate, issuer: Certificate, now: Date,
+  item: OtherRevocationInfoFormat, subject: Certificate, issuers: readonly Certificate[], now: Date,
 ): Promise<Status> {
+  const issuer = issuers[0]!;
   const response = new OCSPResponse({ schema: item.otherRevInfo });
   const body = response.responseBytes;
   if (response.responseStatus.valueBlock.valueDec !== 0 || body?.responseType !== "1.3.6.1.5.5.7.48.1.1" ||
@@ -68,7 +78,6 @@ export async function checkOcsp(
   const data = basic.tbsResponseData;
   if (!(data.responderID instanceof RelativeDistinguishedNames) || data.responses.length !== 1 ||
       data.responseExtensions?.length || (data.version ?? 0) !== 0) return "unsupported";
-  if (!data.responderID.isEqual(issuer.subject.valueBeforeDecode)) return "unrelated";
   const single = data.responses[0]!;
   const hash = digest(single.certID.hashAlgorithm);
   if (!hash || single.singleExtensions?.length) return "unsupported";
@@ -77,12 +86,24 @@ export async function checkOcsp(
   // PKI.js hashes the issuer subject. Require the exact issuer name encoded in the target.
   if (!subject.issuer.isEqual(issuer.subject.valueBeforeDecode)) return "unsupported";
   if (!expected.isEqual(single.certID)) return "unrelated";
-  // Verify directly with the path issuer. Ignore responder-supplied certificates.
-  if (!allows(issuer, 0x80) || basic.signature.valueBlock.unusedBits ||
-      !signatureAlgorithm(basic.signatureAlgorithm, issuer.subjectPublicKeyInfo.algorithm,
+  const responder = data.responderID;
+  let signer = issuer;
+  if (!responder.isEqual(issuer.subject.valueBeforeDecode)) {
+    const matches = basic.certs?.filter(cert => responder.isEqual(cert.subject.valueBeforeDecode)) ?? [];
+    if (matches.length !== 1) return "unverified";
+    signer = matches[0]!;
+    if (!signer.issuer.isEqual(issuer.subject.valueBeforeDecode) ||
+        !permitsOcsp(signer, issuers) || !supportedLink(signer, issuer) ||
+        !await signer.verify(issuer)) return "unverified";
+    if (!noCheck(signer)) return "unsupported";
+    if (!(signer.notBefore.value <= data.producedAt && data.producedAt <= now &&
+          now <= signer.notAfter.value)) return "stale";
+  }
+  if (!allows(signer, 0x80) || basic.signature.valueBlock.unusedBits ||
+      !signatureAlgorithm(basic.signatureAlgorithm, signer.subjectPublicKeyInfo.algorithm,
         basic.signature.valueBlock.valueHexView) ||
       !await getCrypto(true).verifyWithPublicKey(data.tbsView.slice(), basic.signature,
-        issuer.subjectPublicKeyInfo, basic.signatureAlgorithm)) return "unverified";
+        signer.subjectPublicKeyInfo, basic.signatureAlgorithm)) return "unverified";
   if (!current(single.thisUpdate, single.nextUpdate, now, issuer) ||
       !(single.thisUpdate <= data.producedAt && data.producedAt <= now)) return "stale";
   const status = single.certStatus;

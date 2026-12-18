@@ -6,6 +6,7 @@ import type { LoadedStore } from "./store.ts";
 const basicConstraints = "2.5.29.19";
 const keyUsage = "2.5.29.15";
 const extendedKeyUsage = "2.5.29.37";
+const ocspSigning = "1.3.6.1.5.5.7.3.9";
 const timeStamping = "1.3.6.1.5.5.7.3.8";
 const documentSigning = "1.3.6.1.5.5.7.3.36";
 const unsupportedConstraints = new Set(["2.5.29.30", "2.5.29.33", "2.5.29.36", "2.5.29.54"]);
@@ -55,17 +56,26 @@ function checkExtensions(cert: Certificate, index: number, subordinateCAs: numbe
       const purposes = new ExtKeyUsage({ schema }).keyPurposes;
       const allowed = index === 0 && purpose === timeStamping
         ? ext.critical && purposes.length === 1 && purposes[0] === timeStamping
+        : index === 0 && purpose === ocspSigning ? purposes.includes(ocspSigning)
         : purposes.includes(purpose) || purposes.includes("2.5.29.37.0");
       if (!allowed) {
         report("extended-key-usage");
       }
     }
   }
-  if (index === 0 && purpose === timeStamping && !seen.has(extendedKeyUsage)) {
+  if (index === 0 && (purpose === timeStamping || purpose === ocspSigning) && !seen.has(extendedKeyUsage)) {
     issues.push({ code: "extended-key-usage", certificateIndex: index });
   }
   if (index === 0 && ca) issues.push({ code: "signer-is-ca", certificateIndex: index });
   if (index > 0 && !ca) issues.push({ code: "issuer-not-ca", certificateIndex: index });
+}
+
+/** Recheck EKU constraints for the responder role on an already trusted issuer path. */
+export function permitsOcsp(responder: Certificate, issuers: readonly Certificate[]): boolean {
+  const issues: TrustIssue[] = [];
+  checkExtensions(responder, 0, 0, issues, ocspSigning);
+  for (const [i, issuer] of issuers.entries()) checkExtensions(issuer, i + 1, 0, issues, ocspSigning);
+  return !issues.length;
 }
 
 /** Apply policy at the supplied instant to the exact path whose links buildChain verified. */

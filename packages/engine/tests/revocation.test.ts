@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { BitString, Constructed, Enumerated, GeneralizedTime, Integer, OctetString, Primitive } from "asn1js";
 import {
   AuthorityKeyIdentifier, BasicOCSPResponse, CertificateRevocationList, CertID, Extension,
-  Extensions, OCSPResponse, OtherRevocationInfoFormat, ResponseBytes, ResponseData,
+  Extensions, ExtKeyUsage, OCSPResponse, OtherRevocationInfoFormat, ResponseBytes, ResponseData,
   RevokedCertificate, SingleResponse, Time, type Certificate,
 } from "pkijs";
 import { verifyPdf } from "@sigpdf/engine";
@@ -41,12 +41,25 @@ async function evidence(source: string, mode: string, issuer: Certificate, subje
   const certStatus = mode === "revoked" ? new Constructed({
     idBlock: { tagClass: 3, tagNumber: 1 }, value: [new GeneralizedTime({ valueDate: start })],
   }) : new Primitive({ idBlock: { tagClass: 3, tagNumber: mode === "unknown" ? 2 : 0 } });
+  const delegated = mode.startsWith("delegate");
+  const responderKey = delegated ? await ecKeys() : signingKey;
+  const responder = delegated ? await issue(10, "Responder", responderKey, "Root", key, false) : issuer;
+  if (delegated) {
+    const purpose = mode === "delegate-wrong-purpose" ? "1.3.6.1.5.5.7.3.1" : "1.3.6.1.5.5.7.3.9";
+    responder.extensions!.push(extension("2.5.29.37", new ExtKeyUsage({ keyPurposes: [purpose] }).toSchema().toBER(false)));
+    if (mode !== "delegate-no-status") {
+      responder.extensions!.push(extension("1.3.6.1.5.5.7.48.1.5", new Uint8Array([5, 0]).buffer));
+    }
+    if (mode === "delegate-expired") responder.notAfter.value = new Date(start.getTime() - 10000);
+    await responder.sign((mode === "delegate-fake-ca" ? await ecKeys() : key).privateKey, "SHA-256");
+  }
   const basic = new BasicOCSPResponse({ tbsResponseData: new ResponseData({
-    responderID: issuer.subject, producedAt: start,
+    responderID: responder.subject, producedAt: start,
     responses: [new SingleResponse({ certID, certStatus, thisUpdate: start, nextUpdate: end })],
   }) });
   if (mode === "no-next") delete basic.tbsResponseData.responses[0]!.nextUpdate;
-  await basic.sign(signingKey.privateKey, "SHA-256");
+  if (delegated) basic.certs = mode === "delegate-duplicate" ? [responder, responder] : [responder];
+  await basic.sign((mode === "delegate-forged" ? key : responderKey).privateKey, "SHA-256");
   const response = new OCSPResponse({
     responseStatus: new Enumerated({ value: 0 }),
     responseBytes: new ResponseBytes({
@@ -57,7 +70,7 @@ async function evidence(source: string, mode: string, issuer: Certificate, subje
   return new OtherRevocationInfoFormat({ otherRevInfoFormat: "1.3.6.1.5.5.7.16.2", otherRevInfo: response.toSchema() });
 }
 
-async function inspect(source: string, mode: string) {
+async function inspect(source: string, mode: string, dss = false) {
   const rootKey = await ecKeys();
   const root = await issue(1, "Root", rootKey, "Root", rootKey);
   root.extensions!.push(extension("2.5.29.14", keyIdentifier.toBER(false)));
@@ -70,12 +83,13 @@ async function inspect(source: string, mode: string) {
   const issuer = nested ? await issue(2, "CA", issuerKey, "Root", rootKey) : root;
   const key = await ecKeys();
   const leaf = await issue(3, "Signer", key, nested ? "CA" : "Root", issuerKey, false);
-  const pdf = await signedSample(leaf, key, nested ? [leaf, issuer] : [leaf], true, undefined, async (_, cms) => {
-    if (mode === "missing") return;
-    cms.crls = [await evidence(source, mode, issuer, leaf, issuerKey)];
-    if (mode === "conflict") cms.crls.push(await evidence("crl", "revoked", issuer, leaf, issuerKey));
-    if (mode === "complete") cms.crls.push(await evidence("crl", "good", root, issuer, rootKey));
-  });
+  const pdf = dss ? await withDss(leaf, key, source, mode, root, rootKey) :
+    await signedSample(leaf, key, nested ? [leaf, issuer] : [leaf], true, undefined, async (_, cms) => {
+      if (mode === "missing") return;
+      cms.crls = [await evidence(source, mode, issuer, leaf, issuerKey)];
+      if (mode === "conflict") cms.crls.push(await evidence("crl", "revoked", issuer, leaf, issuerKey));
+      if (mode === "complete") cms.crls.push(await evidence("crl", "good", root, issuer, rootKey));
+    });
   const certificate = new Uint8Array(root.toSchema().toBER(false));
   const fingerprintSha256 = new X509Certificate(certificate).fingerprint256;
   const result = await verifyPdf(pdf, {
@@ -118,5 +132,85 @@ test("a different CRL authority key cannot establish status", async () => {
 test("malformed OCSP payloads leave PDF integrity independent", async () => {
   expect(await inspect("ocsp", "malformed")).toMatchObject({
     integrity: "passed", revocation: "unknown", revocationChecks: [{ status: "unverified" }],
+  });
+});
+
+test.each([
+  ["delegate", "good"], ["delegate-fake-ca", "unverified"], ["delegate-forged", "unverified"],
+  ["delegate-wrong-purpose", "unverified"], ["delegate-no-status", "unsupported"],
+  ["delegate-expired", "stale"], ["delegate-duplicate", "unverified"],
+])("delegated OCSP %s", async (mode, status) => {
+  expect(await inspect("ocsp", mode)).toMatchObject({
+    revocation: status === "good" ? "good" : "unknown",
+    revocationChecks: [{ origin: "cms", source: "ocsp", status }],
+  });
+});
+
+// Keep binary DER outside the signed revision. Only the issuer can authorize it.
+async function withDss(
+  leaf: Certificate, key: CryptoKeyPair, source: string, mode: string, root: Certificate, rootKey: CryptoKeyPair,
+) {
+  const catalog = "/Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /SigFlags 3 >>";
+  const placeholder = "[0 1111111111 2222222222 3333333333]";
+  function section(prefix: string, objects: Record<number, string>, prev?: number) {
+    let data = prefix;
+    let table = "xref\n" + (prev ? "" : "0 1\n0000000000 65535 f \n");
+    for (const [id, value] of Object.entries(objects)) {
+      table += `${id} 1\n${String(data.length).padStart(10, "0")} 00000 n \n`;
+      data += `${id} 0 obj\n${value}\nendobj\n`;
+    }
+    const xref = data.length;
+    data += table + `trailer\n<< /Size ${prev ? 8 : 6} /Root 1 0 R ${prev ? "/Prev " + prev : ""} >>\nstartxref\n${xref}\n%%EOF\n`;
+    return { data, xref };
+  }
+  const base = section("%PDF-1.7\n", {
+    1: `<< ${catalog} >>`,
+    2: "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources <<>> /Annots [4 0 R] >>",
+    4: "<< /Type /Annot /Subtype /Widget /Rect [0 0 0 0] /FT /Sig /T (Signer) /V 5 0 R >>",
+    5: `<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange ${placeholder} /Contents <${"0".repeat(8192)}> >>`,
+  });
+  const start = base.data.indexOf("<", base.data.indexOf("/Contents"));
+  const end = start + 8194;
+  const range = [start, end, base.data.length - end].map(n => String(n).padStart(10)).join(" ");
+  const input = Buffer.from(base.data.replace(placeholder, `[0 ${range}]`));
+  const signed = await signedSample(leaf, key, [leaf], true, input, async (_, cms) => {
+    if (mode === "mixed") cms.crls = [await evidence("ocsp", "good", root, leaf, rootKey)];
+  });
+  const item = await evidence(source, mode === "mixed" ? "revoked" : mode, root, leaf, rootKey);
+  const schema = item instanceof CertificateRevocationList ? item.toSchema() : item.otherRevInfo;
+  const payload = Buffer.from(schema.toBER(false)).toString("latin1") + (mode === "trailing" ? "X" : "");
+  const update = section(signed.toString("latin1"), {
+    1: `<< ${catalog} /DSS 6 0 R >>`,
+    6: `<< /Type /DSS /${source === "ocsp" ? "OCSPs" : "CRLs"} [7 0 R] >>`,
+    7: `<< /Length ${payload.length} ${mode === "filtered" ? "/Filter /FlateDecode" : ""} >>\nstream\n${payload}\nendstream`,
+  }, base.xref);
+  return Buffer.from(update.data, "latin1");
+}
+
+test.each([
+  ["ocsp", "delegate", "good"], ["ocsp", "forged", "unknown"],
+  ["crl", "revoked", "revoked"], ["crl", "good", "good"],
+])("DSS %s %s", async (source, mode, revocation) => {
+  expect(await inspect(source, mode, true)).toMatchObject({
+    integrity: "passed", coverage: "earlier-revision", modificationPermission: "indeterminate",
+    dssStatus: "extracted", revocation, revocationChecks: [{ origin: "dss", source }],
+    validity: revocation === "revoked" ? "invalid" : "indeterminate",
+  });
+});
+
+test.each(["filtered", "trailing"])("DSS rejects %s stream", async mode => {
+  expect(await inspect("ocsp", mode, true)).toMatchObject({
+    dssStatus: "partial", revocation: "unknown", revocationChecks: [],
+  });
+});
+
+test("an authenticated DSS revocation overrides a good CMS response", async () => {
+  expect(await inspect("crl", "mixed", true)).toMatchObject({
+    integrity: "passed", revocation: "revoked", failures: ["certificate-revoked"],
+    revocationChecks: [
+      { origin: "cms", source: "ocsp", status: "good" },
+      { origin: "dss", source: "crl", status: "revoked" },
+    ],
   });
 });

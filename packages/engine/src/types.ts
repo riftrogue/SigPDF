@@ -105,11 +105,13 @@ export type RevisionAnalysis = {
 
 export type RevocationCheck = {
   certificateIndex: number;
+  origin: "cms" | "dss";
   source: "ocsp" | "crl" | "other";
   status: "good" | "revoked" | "unknown" | "stale" | "unsupported" | "unverified" | "unrelated";
 };
 
 export type RevocationResult = {
+  dssStatus: "absent" | "extracted" | "unsupported" | "partial";
   revocation: "unknown" | "good" | "revoked";
   revocationReason: "missing" | "path-unresolved" | "limit-exceeded" | "incomplete" | "checked";
   revocationChecks: RevocationCheck[];

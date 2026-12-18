@@ -148,13 +148,14 @@ export function readSection(bytes: Uint8Array, begin: number, end: number, gap?:
 
 
 /** Walk every update in file order so subsequent edits cannot conceal earlier changes. */
-export function readUpdates(bytes: Uint8Array, base: Section, count: number): Section[] {
-  requireValue(count >= 1 && count <= 8 && bytes.length - base.end <= 1024 * 1024);
+export function readUpdates(bytes: Uint8Array, base: Section, count?: number): Section[] {
+  requireValue(bytes.length - base.end <= 1024 * 1024);
   const updates: Section[] = [];
   let previous = base;
-  for (let i = 0; i < count; i++) {
+  while (previous.end < bytes.length) {
+    requireValue(updates.length < 8);
     const limit = Math.min(bytes.length, previous.end + 512 * 1024);
-    const next = readSection(bytes, previous.end, limit, undefined, i + 1 < count);
+    const next = readSection(bytes, previous.end, limit, undefined, true);
     requireValue(next.trailer["/Prev"] === String(previous.xref));
     requireValue(next.trailer["/Root"] === base.trailer["/Root"]);
     requireValue(next.trailer["/Encrypt"] === base.trailer["/Encrypt"]);
@@ -168,6 +169,6 @@ export function readUpdates(bytes: Uint8Array, base: Section, count: number): Se
     updates.push(next);
     previous = next;
   }
-  requireValue(previous.end === bytes.length);
+  requireValue(count === undefined || count === updates.length);
   return updates;
 }
