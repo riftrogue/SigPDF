@@ -1,3 +1,4 @@
+import { supportedLink } from "../crypto/algorithms.ts";
 import { BitString, fromDER } from "asn1js";
 import { BasicConstraints, Certificate } from "pkijs";
 import { fingerprint } from "../certificates/inspect.ts";
@@ -52,7 +53,7 @@ async function load(store: TrustStore): Promise<LoadedStore> {
       const decoded = fromDER(bytes, { maxDepth: 32, maxNodes: 1024 });
       if (decoded.offset !== bytes.length) return invalid;
       const cert = new Certificate({ schema: decoded.result });
-      if (!isRoot(cert) || !(await cert.verify(cert))) return invalid;
+      if (!isRoot(cert) || !supportedLink(cert, cert) || !(await cert.verify(cert))) return invalid;
       checked.push({ ...entry, cert });
     }
     return { info: { status: "loaded", version }, anchors: checked };

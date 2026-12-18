@@ -47,9 +47,23 @@ The prototype limits input to 10 MiB in the page and engine, candidate count to 
 
 ### CMS integrity prototype
 
-ASN1.js decodes one CMS object with zero padding. PKI.js uses Web Crypto to check the concatenated original spans. The supported profile is detached adbe.pkcs7.detached with one RSA PKCS#1 v1.5 SHA-256 signer and a unique embedded certificate matching issuer and serial. Embedded payloads are rejected to prevent substitution of the signed PDF bytes. Tests cover direct signatures and CMS signed attributes. The engine returns the signer certificate and treats its name as untrusted.
+ASN1.js decodes one CMS object with zero padding. PKI.js uses Web Crypto to check the concatenated original spans. The supported profile is detached adbe.pkcs7.detached with one supported signer and a unique embedded certificate matching issuer and serial. Embedded payloads are rejected to prevent substitution of the signed PDF bytes. Tests cover direct signatures and CMS signed attributes. The engine returns the signer certificate and treats its name as untrusted.
 
 A cryptographic mismatch fails integrity. Unsupported profiles and inconclusive parsing or crypto errors cannot pass. A pass applies only to the declared spans. It cannot establish signature dictionary binding, PDF coverage, trust, time validity, revocation or permitted revisions. The path validator evaluates certificate trust separately. The prototype copies the signed spans into memory for Web Crypto and runs CMS parsing on the main thread.
+
+### Signature algorithms
+
+The CMS verifier, issuer link builder and root loader share an algorithm allowlist. PKI.js and Web Crypto perform cryptographic operations. The verifier checks the signer digest, the CMS digest set, the signed digest length and the signature algorithm for consistency. Certificate links require matching inner and outer signature identifiers. Each link uses its own issuer key and algorithm.
+
+| Scheme | Supported parameters |
+| --- | --- |
+| RSA PKCS#1 v1.5 | SHA-256, SHA-384 or SHA-512. Generic rsaEncryption as a signature OID requires a separate CMS digest. |
+| RSA-PSS | SHA-256, SHA-384 or SHA-512, MGF1 with the same hash, salt length equal to the digest size and trailer field 1. Requires an rsaEncryption public key. |
+| ECDSA | Named P-256, P-384 and P-521 keys, SHA-256, SHA-384 or SHA-512, and a DER pair of positive integers. Tests use the corresponding 256, 384 and 512 hash sizes respectively. |
+
+SHA-1, restricted PSS public keys, other curves and unrecognized parameter combinations remain unsupported. The PDF subfilter and single-signer limits still apply. The prototype’s third fixture has a synthetic ECDSA trust store selected only for its built-in bytes. It never changes the default engine configuration.
+
+References include [SHA-2 in CMS](https://www.rfc-editor.org/rfc/rfc5754.html), [RSA-PSS parameters](https://www.rfc-editor.org/rfc/rfc4055.html#section-3.1), [RSA-PSS in CMS](https://www.rfc-editor.org/rfc/rfc4056.html) and [ECDSA identifiers](https://www.rfc-editor.org/rfc/rfc5758.html#section-3.2).
 
 ### Signer certificate inspection
 
@@ -61,7 +75,7 @@ The engine reads [RFC 5280 certificate fields](https://www.rfc-editor.org/rfc/rf
 
 The engine constructs a candidate path from the CMS signer toward its issuers. This step follows the separation between [path building](https://www.rfc-editor.org/rfc/rfc4158.html#section-5) and [path validation](https://www.rfc-editor.org/rfc/rfc5280.html#section-6). It considers embedded X.509 certificates and the configured local anchors without network retrieval.
 
-The engine matches the child's encoded issuer name to each candidate's encoded subject name. It uses PKI.js to verify the child's certificate signature with each matching key. A name match alone cannot extend the path. This prototype requires exact name encodings, RSA keys and SHA-256 with PKCS#1 v1.5 signatures. Equivalent names in different encodings may be missed. The engine does not yet use key identifiers or explore alternate paths.
+The engine matches the child's encoded issuer name to each candidate's encoded subject name. It uses PKI.js to verify the child's certificate signature with each matching key. A name match alone cannot extend the path. This prototype requires exact name encodings and a supported certificate signature and issuer key combination. Equivalent names in different encodings may be missed. The engine does not yet use key identifiers or explore alternate paths.
 
 The chain retains the unambiguous prefix in signer-first order. The engine returns a stopping reason separately from signed-byte integrity.
 

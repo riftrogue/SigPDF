@@ -11,6 +11,7 @@ export type CertificateDetails = {
   notAfter: string;
   publicKey:
     | { oid: string; algorithm: "RSA"; modulusBits: number | null; exponentHex: string }
+    | { oid: string; algorithm: "EC"; curve: "P-256" | "P-384" | "P-521" }
     | { oid: string; algorithm: "unsupported" };
   fingerprintSha256: string | null;
 };
@@ -35,7 +36,13 @@ export type CertificateChain = {
   certificates: CertificateDetails[];
 };
 
+export type SignatureAlgorithm = {
+  scheme: "RSASSA-PKCS1-v1_5" | "RSA-PSS" | "ECDSA";
+  hash: "SHA-256" | "SHA-384" | "SHA-512";
+};
+
 export type IntegrityResult = {
+  algorithm?: SignatureAlgorithm;
   chain: CertificateChain;
   integrity: "passed" | "failed" | "unsupported" | "indeterminate";
   signer?: SignerCertificate;

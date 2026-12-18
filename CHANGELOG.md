@@ -1,5 +1,10 @@
 # SigPDF changelog
 
+## 0.0.3 (development)
+
+- Support RSA PKCS#1 v1.5 with SHA-384 and SHA-512, RSA-PSS and ECDSA for detached CMS and certificate signatures. Report the CMS algorithm and EC curve.
+- Add a trusted synthetic ECDSA chain to the phone harness with a sample-only trust store.
+
 ## 0.0.2 (development)
 
 - Bundle the CCA India 2022 development root and support caller-configured offline trust stores.

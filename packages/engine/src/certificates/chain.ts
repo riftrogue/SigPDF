@@ -1,3 +1,4 @@
+import { supportedLink } from "../crypto/algorithms.ts";
 import type { LocalAnchor } from "../trust/store.ts";
 import type { Certificate } from "pkijs";
 import type { CertificateChain, CertificateDetails } from "../types.ts";
@@ -8,8 +9,6 @@ export type EmbeddedCertificate = { cert: Certificate; bytes: Uint8Array };
 const maxCandidates = 16;
 const maxDepth = 8;
 const maxAttempts = 32;
-const sha256WithRSA = "1.2.840.113549.1.1.11";
-const rsaEncryption = "1.2.840.113549.1.1.1";
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((value, i) => value === b[i]);
@@ -50,13 +49,11 @@ export async function buildChain(
       const matches = candidates.filter(entry =>
         cert.issuer.isEqual(entry.cert.subject.valueBeforeDecode));
       if (!matches.length) return stop("issuer-missing");
-      if (cert.signatureAlgorithm.algorithmId !== sha256WithRSA ||
-          cert.signature.algorithmId !== sha256WithRSA) return stop("unsupported");
 
       const verified: EmbeddedCertificate[] = [];
       let unresolved: "unsupported" | "indeterminate" | undefined;
       for (const parent of matches) {
-        if (parent.cert.subjectPublicKeyInfo.algorithm.algorithmId !== rsaEncryption) {
+        if (!supportedLink(cert, parent.cert)) {
           unresolved = "unsupported";
           continue;
         }

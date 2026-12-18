@@ -7,7 +7,7 @@ import type { SignatureResult, VerificationResult, VerifyOptions } from "./types
 
 export type {
   CertificateChain, CertificateDetails, NameAttribute, PathValidation, SignerCertificate, TrustIssue,
-  SignatureResult, TrustStore, TrustStoreStatus, VerificationResult, VerifyOptions,
+  SignatureAlgorithm, SignatureResult, TrustStore, TrustStoreStatus, VerificationResult, VerifyOptions,
 } from "./types.ts";
 export const maxPdfBytes = 10 * 1024 * 1024;
 

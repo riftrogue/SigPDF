@@ -1,3 +1,4 @@
+import { namedCurve } from "../crypto/algorithms.ts";
 import { CryptoEngine, getCrypto, RSAPublicKey, type Certificate, type RelativeDistinguishedNames } from "pkijs";
 import type { NameAttribute, CertificateDetails } from "../types.ts";
 
@@ -16,6 +17,8 @@ function keyDetails(cert: Certificate): CertificateDetails["publicKey"] {
   const info = cert.subjectPublicKeyInfo;
   const key = info.parsedKey;
   const oid = info.algorithm.algorithmId;
+  const curve = namedCurve(info.algorithm);
+  if (curve) return { oid, algorithm: "EC", curve };
   if (!(key instanceof RSAPublicKey)) return { oid, algorithm: "unsupported" };
   const modulus = key.modulus.valueBlock.valueHexView;
   const first = modulus.findIndex(b => b !== 0);

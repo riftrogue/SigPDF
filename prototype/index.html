@@ -17,8 +17,9 @@
       <select id="sample">
         <option value="original">Original signed PDF</option>
         <option value="tampered">Tampered copy</option>
+        <option value="trusted">Trusted test chain · ECDSA</option>
       </select>
-      <p>Both samples use password <strong>synthetic</strong>. The tampered copy changes the page width.</p>
+      <p>All samples use password <strong>synthetic</strong>. The trusted sample uses its own test root.</p>
       <label for="pdf">Or choose a local test PDF</label>
       <input id="pdf" type="file" accept=".pdf,application/pdf">
       <p>A selected file replaces the sample. Limit 10 MiB.</p>

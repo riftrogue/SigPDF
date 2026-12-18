@@ -1,6 +1,6 @@
 import "@sigpdf/engine/vite";
 import { maxPdfBytes, verifyPdf } from "@sigpdf/engine";
-import { sampleBytes } from "../packages/engine/tests/fixtures/sample";
+import { inspectionInput } from "./input";
 
 const sample = document.querySelector("select")!;
 
@@ -12,22 +12,22 @@ const ready = "Ready to check signed bytes locally.";
 
 async function inspect(selected: File | undefined, secret: string): Promise<string> {
   if (selected && selected.size > maxPdfBytes) return "Choose a PDF up to 10 MiB.";
-  const bytes = selected
-    ? new Uint8Array(await selected.arrayBuffer())
-    : sampleBytes(sample.value === "tampered");
-  const result = await verifyPdf(bytes, { password: secret });
+  const { bytes, ...options } = await inspectionInput(selected, sample.value);
+  const result = await verifyPdf(bytes, { password: secret, ...options });
   if (result.status === "password-required") return "Password required.";
   if (result.status === "incorrect-password") return "Incorrect password. Try again.";
   if (result.status === "open-failed") return "Could not open this PDF.";
   if (result.status === "none-detected") return "No signatures detected. The result is inconclusive.";
   if (result.status !== "inspected") return "Signature discovery incomplete. Result unknown.";
   const lines = [`PDF opened · ${result.signatures.length} found`];
+  if (options.trustStore) lines.push("Synthetic test root · This sample only");
   for (const [i, check] of result.signatures.entries()) {
     lines.push(`\nSignature ${i + 1}`, `Signed-byte integrity: ${check.integrity}`,
       `Certificate trust: ${check.trust}`, `Overall validity: ${check.validity}`);
+    if (check.algorithm) lines.push(`Algorithm: ${check.algorithm.scheme} · ${check.algorithm.hash}`);
     if (check.signer) {
       const name = check.signer.commonName?.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").slice(0, 120);
-      lines.push(`Certificate name (untrusted): ${name || "Unavailable"}`);
+      lines.push(`Certificate name: ${name || "Unavailable"}`);
     }
     const item = check.details;
     if (item) {

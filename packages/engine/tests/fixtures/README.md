@@ -22,6 +22,12 @@ The standalone CMS fixture `attributes.txt` exercises signed attributes. Generat
 it with the same NODE_PATH using
 `printf 'synthetic signed bytes' | node sign.cjs --attributes | base64 > attributes.txt`.
 
-`chain.ts` uses Web Crypto and PKI.js to generate temporary RSA keys and synthetic
+`chain.ts` uses Web Crypto and PKI.js to generate temporary RSA and EC keys and synthetic
 certificates during tests. It replaces only the reserved CMS slot of an in-memory
 copy of the signed sample and signs the original spans. No key files are written.
+
+`trusted.json` contains a synthetic encrypted PDF with an ECDSA P-384 signature
+and signed attributes, plus its separate public P-256 test root and SHA-256 pin.
+Regenerate with `node packages/engine/tests/fixtures/generate-trusted.ts` from the
+workspace root using Node 24. Each run creates fresh keys. Only the built-in
+test case receives this anchor. Never add the test root to the normal store.

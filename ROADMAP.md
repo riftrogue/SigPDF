@@ -17,7 +17,7 @@ The user tested both built-in AES-128 encrypted samples in an Android browser ov
 | Original | Passed | Unchecked | Indeterminate |
 | Modified page width | Failed | Unchecked | Invalid |
 
-Node tests cover missing and incorrect passwords. Those two browser results were not reported. The synthetic certificate is self-signed. Compatibility with issued documents, other profiles, complete signature discovery and revision analysis remains unproven. See [adapter limitations](ARCHITECTURE.md#signature-discovery-prototype). No release has been tagged.
+In a subsequent 0.0.2 phone test, both original and modified samples had untrusted self-signed paths and invalid overall results. Integrity still passed for the original and failed for the modified copy. Node tests cover missing and incorrect passwords. Those two browser results were not reported. The synthetic certificate is self-signed. Compatibility with issued documents, other profiles, complete signature discovery and revision analysis remains unproven. See [adapter limitations](ARCHITECTURE.md#signature-discovery-prototype). No release has been tagged.
 
 ## 2. Core engine (FR-04–07)
 
@@ -25,7 +25,19 @@ Node tests cover missing and incorrect passwords. Those two browser results were
 - Assess coverage, revisions and possible prohibited changes. Expose structured results for each signature and the document.
 - Test that unsupported or incomplete checks are explicit and that missing offline revocation evidence remains unknown.
 
-**Progress.** Signer inspection and embedded candidate path building are implemented for the [limited RSA profile](ARCHITECTURE.md#embedded-certificate-chain-building). Node tests exercise synthetic three-certificate paths through the PDF API. The [first offline store](resources/trust-store/README.md) supports explicit anchor lookup. Version 0.0.2 adds [current-time path checks](ARCHITECTURE.md#current-time-certificate-path-validation) and structured reasons. Trusted signing time, revocation, revisions and production trust review remain pending.
+**Progress.** Signer inspection and embedded candidate path building are implemented for the [supported RSA and ECDSA profiles](ARCHITECTURE.md#signature-algorithms). Node tests exercise synthetic three-certificate paths through the PDF API. The [first offline store](resources/trust-store/README.md) supports explicit anchor lookup. Version 0.0.2 adds [current-time path checks](ARCHITECTURE.md#current-time-certificate-path-validation) and structured reasons. Trusted signing time, revocation, revisions and production trust review remain pending.
+
+### Android browser results for 0.0.3
+
+The user observed all three expected results on Android over loopback. Only the ECDSA fixture received a sample-specific root.
+
+| Sample | Algorithm | Integrity | Path trust | Overall validity |
+| --- | --- | --- | --- | --- |
+| Trusted test chain | ECDSA SHA-384 | Passed | Trusted | Indeterminate |
+| Original | RSA PKCS#1 v1.5 SHA-256 | Passed | Untrusted | Invalid |
+| Tampered | RSA PKCS#1 v1.5 SHA-256 | Failed | Untrusted | Invalid |
+
+These runs used synthetic certificates. They do not establish compatibility with issued documents or browser support for every tested Node algorithm.
 
 ## 3. Reliability (FR-01–07)
 

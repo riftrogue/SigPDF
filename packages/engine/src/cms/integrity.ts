@@ -1,3 +1,4 @@
+import { digest as getDigest, signatureAlgorithm } from "../crypto/algorithms.ts";
 import type { LocalAnchor } from "../trust/store.ts";
 import { Constructed, Sequence, fromBER, ObjectIdentifier, OctetString } from "asn1js";
 import {
@@ -10,10 +11,8 @@ import type { Candidate } from "../pdf/signatures.ts";
 import type { IntegrityResult } from "../types.ts";
 
 const dataOid = "1.2.840.113549.1.7.1";
-const rsa = "1.2.840.113549.1.1.1";
-const sha256 = "2.16.840.1.101.3.4.2.1";
 
-function supportedAttributes(signer: SignerInfo): boolean {
+function supportedAttributes(signer: SignerInfo, digestSize: number): boolean {
   if (!signer.signedAttrs) return true;
   const attributes = signer.signedAttrs.attributes;
   function single(oid: string): unknown {
@@ -25,7 +24,7 @@ function supportedAttributes(signer: SignerInfo): boolean {
   const digest = single("1.2.840.113549.1.9.4");
   return type instanceof ObjectIdentifier && type.valueBlock.toString() === dataOid &&
     digest instanceof OctetString && !digest.idBlock.isConstructed &&
-    digest.valueBlock.valueHexView.byteLength === 32;
+    digest.valueBlock.valueHexView.byteLength === digestSize;
 }
 
 // PKI.js preserves CertificateSet order. Retain the original encoded bytes for fingerprints.
@@ -69,19 +68,20 @@ export async function verifyIntegrity(
         cms.encapContentInfo.eContentType !== dataOid || cms.signerInfos.length !== 1) return unsupported;
     const signer = cms.signerInfos[0]!;
     const sid = signer.sid;
-    if (!(sid instanceof IssuerAndSerialNumber) ||
-        signer.digestAlgorithm.algorithmId !== sha256 ||
-        !cms.digestAlgorithms.some(a => a.algorithmId === sha256) ||
-        ![rsa, "1.2.840.113549.1.1.11"].includes(signer.signatureAlgorithm.algorithmId) ||
-        !supportedAttributes(signer)) return unsupported;
+    const hash = getDigest(signer.digestAlgorithm);
+    if (!(sid instanceof IssuerAndSerialNumber) || !hash ||
+        !cms.digestAlgorithms.some(a => getDigest(a) === hash) ||
+        !supportedAttributes(signer, hash.size)) return unsupported;
 
     const embedded = embeddedCertificates(info, cms);
     const matches = embedded.filter(({ cert }) =>
       cert.issuer.isEqual(sid.issuer) && cert.serialNumber.isEqual(sid.serialNumber));
     if (matches.length !== 1) return unknown;
     const leaf = matches[0]!;
-    if (leaf.cert.subjectPublicKeyInfo.algorithm.algorithmId !== rsa) return unsupported;
-    const result: IntegrityResult = { ...unknown };
+    const algorithm = signatureAlgorithm(signer.signatureAlgorithm, leaf.cert.subjectPublicKeyInfo.algorithm,
+      signer.signature.valueBlock.valueHexView, signer.digestAlgorithm);
+    if (!algorithm) return unsupported;
+    const result: IntegrityResult = { ...unknown, algorithm };
     result.signer = await inspectCertificate(leaf.cert, leaf.bytes.slice());
     const signed = new Uint8Array(start + length);
     signed.set(bytes.subarray(0, start));

@@ -87,11 +87,20 @@ test("matching issuer and subject names alone do not establish a self-signature"
   expect(chain.certificates).toHaveLength(3);
 });
 
-test("an unsupported certificate signature leaves CMS integrity intact", async () => {
+test("a SHA-384 issuer can certify a SHA-256 signer", async () => {
   const key384 = await keys("SHA-384");
   const issuer = await issue(9, "Root", key384, "Root", key384);
   const other = await issue(10, "Intermediate", caKey, "Root", key384);
   expect(other.signatureAlgorithm.algorithmId).toBe("1.2.840.113549.1.1.12");
+  const chain = await inspect(await signedSample(leaf, leafKey, [leaf, issuer, other]));
+  expect(chain.status).toBe("self-signed-end");
+  expect(chain.certificates).toHaveLength(3);
+});
+
+test("unsupported SHA-1 certificate links leave CMS integrity intact", async () => {
+  const legacy = await keys("SHA-1");
+  const issuer = await issue(11, "Root", legacy, "Root", legacy);
+  const other = await issue(12, "Intermediate", caKey, "Root", legacy);
   const chain = await inspect(await signedSample(leaf, leafKey, [leaf, issuer, other]));
   expect(chain.status).toBe("unsupported");
   expect(chain.certificates).toHaveLength(2);

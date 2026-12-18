@@ -1,15 +1,26 @@
-import { Integer, Utf8String } from "asn1js";
+import { Integer, Utf8String, ObjectIdentifier, OctetString } from "asn1js";
 import {
   AttributeTypeAndValue, BasicConstraints, Certificate, ContentInfo, EncapsulatedContentInfo,
-  Extension, IssuerAndSerialNumber, SignedData, SignerInfo,
+  Attribute, Extension, IssuerAndSerialNumber, SignedData, SignerInfo, SignedAndUnsignedAttributes,
 } from "pkijs";
-import { sampleBytes } from "./sample";
+import { readFileSync } from "node:fs";
 
-export function keys(hash = "SHA-256") {
+export function keys(hash = "SHA-256", name = "RSASSA-PKCS1-v1_5") {
   return crypto.subtle.generateKey({
-    name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
+    name, modulusLength: 2048,
     publicExponent: new Uint8Array([1, 0, 1]), hash,
   }, false, ["sign", "verify"]);
+}
+
+export function ecKeys(namedCurve = "P-256") {
+  return crypto.subtle.generateKey({ name: "ECDSA", namedCurve }, false, ["sign", "verify"]);
+}
+
+function hashFor(key: CryptoKeyPair) {
+  const algorithm = key.privateKey.algorithm;
+  if ("hash" in algorithm) return (algorithm as RsaHashedKeyAlgorithm).hash.name;
+  const curve = (algorithm as EcKeyAlgorithm).namedCurve;
+  return curve === "P-521" ? "SHA-512" : curve === "P-384" ? "SHA-384" : "SHA-256";
 }
 
 export async function issue(
@@ -31,13 +42,15 @@ export async function issue(
     extnValue: new BasicConstraints({ cA: ca }).toSchema().toBER(false),
   })];
   await cert.subjectPublicKeyInfo.importKey(subjectKey.publicKey);
-  await cert.sign(issuerKey.privateKey, "SHA-256");
+  await cert.sign(issuerKey.privateKey, hashFor(issuerKey));
   return cert;
 }
 
 // Re-sign the existing synthetic PDF in its reserved slot without changing any offsets.
-export async function signedSample(leaf: Certificate, key: CryptoKeyPair, certificates: Certificate[]) {
-  const pdf = Buffer.from(sampleBytes(false));
+export async function signedSample(
+  leaf: Certificate, key: CryptoKeyPair, certificates: Certificate[], attributes = false,
+) {
+  const pdf = Buffer.from(readFileSync(new URL("./signed.txt", import.meta.url), "ascii"), "base64");
   const start = pdf.indexOf("<", pdf.indexOf("/Contents"));
   const end = pdf.indexOf(">", start) + 1;
   if (start < 0 || end <= start) throw new Error("Missing synthetic signature slot");
@@ -50,7 +63,18 @@ export async function signedSample(leaf: Certificate, key: CryptoKeyPair, certif
       sid: new IssuerAndSerialNumber({ issuer: leaf.issuer, serialNumber: leaf.serialNumber }),
     })],
   });
-  await cms.sign(key.privateKey, 0, "SHA-256", signed.buffer);
+  if (attributes) {
+    cms.signerInfos[0]!.signedAttrs = new SignedAndUnsignedAttributes({
+      type: 0,
+      attributes: [new Attribute({
+        type: "1.2.840.113549.1.9.3", values: [new ObjectIdentifier({ value: "1.2.840.113549.1.7.1" })],
+      }), new Attribute({
+        type: "1.2.840.113549.1.9.4",
+        values: [new OctetString({ valueHex: await crypto.subtle.digest(hashFor(key), signed) })],
+      })],
+    });
+  }
+  await cms.sign(key.privateKey, 0, hashFor(key), signed.buffer);
   const info = new ContentInfo({ contentType: "1.2.840.113549.1.7.2", content: cms.toSchema() });
   const hex = Buffer.from(info.toSchema().toBER(false)).toString("hex");
   const size = end - start - 2;
