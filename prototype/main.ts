@@ -3,6 +3,7 @@ import { startInspection, type Reply } from "./run";
 const sample = document.querySelector("select")!;
 
 const file = document.querySelector<HTMLInputElement>("#pdf")!;
+const crls = document.querySelector<HTMLInputElement>("#crls")!;
 const password = document.querySelector<HTMLInputElement>("#password")!;
 const button = document.querySelector<HTMLButtonElement>("form button")!;
 const output = document.querySelector("output")!;
@@ -68,7 +69,13 @@ sample.onchange = () => {
   clearReport();
   output.textContent = ready;
 };
+crls.onchange = () => {
+  clearReport();
+  output.textContent = ready;
+};
 file.onchange = () => {
+  crls.value = "";
+  crls.disabled = !file.files?.length;
   clearReport();
   sample.disabled = Boolean(file.files?.length);
   output.textContent = ready;
@@ -78,7 +85,8 @@ let active: ReturnType<typeof startInspection> | undefined;
 window.addEventListener("pagehide", () => {
   active?.cancel();
   clearReport();
-  file.value = password.value = "";
+  file.value = crls.value = password.value = "";
+  crls.disabled = true;
   sample.disabled = false;
   output.textContent = ready;
 });
@@ -89,7 +97,7 @@ document.querySelector("form")!.onsubmit = async event => {
     return;
   }
   clearReport();
-  sample.disabled = file.disabled = password.disabled = true;
+  sample.disabled = crls.disabled = file.disabled = password.disabled = true;
   button.textContent = "Cancel inspection";
   output.textContent = "Inspecting locally…";
   const started = performance.now();
@@ -105,7 +113,10 @@ document.querySelector("form")!.onsubmit = async event => {
   }
   let frame = requestAnimationFrame(sampleFrame);
   try {
-    active = startInspection({ selected: file.files?.[0], sample: sample.value, password: password.value });
+    active = startInspection({
+      selected: file.files?.[0], sample: sample.value, password: password.value,
+      crls: Array.from(crls.files ?? []),
+    });
     password.value = "";
     const reply = await active.promise;
     recordGap(performance.now());
@@ -119,6 +130,7 @@ document.querySelector("form")!.onsubmit = async event => {
       case "inspected":
         output.textContent = describe(reply) + timing;
         break;
+      case "crl-limit": output.textContent = "CRL limit exceeded. Choose fewer or smaller lists. No result."; break;
       case "oversized": output.textContent = "Choose a PDF up to 10 MiB."; break;
       case "cancelled": output.textContent = "Inspection cancelled. No result."; break;
       case "timeout": output.textContent = "Inspection timed out after 30 seconds. Result unknown."; break;
@@ -132,6 +144,7 @@ document.querySelector("form")!.onsubmit = async event => {
     password.value = "";
     sample.disabled = Boolean(file.files?.length);
     file.disabled = password.disabled = false;
+    crls.disabled = !file.files?.length;
     button.textContent = "Check integrity";
   }
 };

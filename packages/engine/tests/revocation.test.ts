@@ -10,9 +10,10 @@ import { verifyPdf } from "@sigpdf/engine";
 import { ecKeys, issue, signedSample } from "./fixtures/chain";
 
 const keyIdentifier = new OctetString({ valueHex: new Uint8Array(20).fill(7) });
+const intermediateId = new OctetString({ valueHex: new Uint8Array(20).fill(8) });
 const extension = (extnID: string, extnValue: ArrayBuffer) => new Extension({ extnID, extnValue });
 
-async function evidence(source: string, mode: string, issuer: Certificate, subject: Certificate, key: CryptoKeyPair) {
+async function evidence(source: string, mode: string, issuer: Certificate, subject: Certificate, key: CryptoKeyPair, issuerId = keyIdentifier) {
   const now = Math.floor(Date.now() / 1000) * 1000;
   const age = mode === "old" ? 9 * 86400000 : mode === "boundary" ? 7 * 86400000 : 60000;
   const start = new Date(now - age);
@@ -25,7 +26,8 @@ async function evidence(source: string, mode: string, issuer: Certificate, subje
       crlExtensions: new Extensions({ extensions: [
         extension("2.5.29.20", new Integer({ value: 5 }).toBER(false)),
         extension("2.5.29.35", new AuthorityKeyIdentifier({
-          keyIdentifier: mode === "other-key" ? new OctetString({ valueHex: new Uint8Array(20) }) : keyIdentifier,
+          keyIdentifier: mode === "other-key" ? new OctetString({ valueHex: new Uint8Array(20) }) :
+            issuerId,
         }).toSchema().toBER(false)),
       ] }),
     });
@@ -79,14 +81,30 @@ async function inspect(source: string, mode: string, dss = false) {
     root.extensions!.push(extension("2.5.29.15", new BitString({ valueHex: new Uint8Array([4]), unusedBits: 2 }).toBER(false)));
   }
   await root.sign(rootKey.privateKey, "SHA-256");
-  const nested = mode === "partial" || mode === "complete";
+  const nested = mode === "partial" || mode === "complete" || mode === "root-only";
   const issuerKey = nested ? await ecKeys() : rootKey;
   const issuer = nested ? await issue(2, "CA", issuerKey, "Root", rootKey) : root;
+  if (nested) {
+    issuer.extensions!.push(extension("2.5.29.14", intermediateId.toBER(false)));
+    await issuer.sign(rootKey.privateKey, "SHA-256");
+  }
   const key = await ecKeys();
   const leaf = await issue(3, "Signer", key, nested ? "CA" : "Root", issuerKey, false);
+  const issuerCrls: Uint8Array[] = [];
   const pdf = dss ? await withDss(leaf, key, source, mode, root, rootKey) :
     await signedSample(leaf, key, nested ? [leaf, issuer] : [leaf], true, undefined, async (_, cms) => {
       if (mode === "missing") return;
+      if (source === "local") {
+        const list = await evidence("crl", mode, issuer, leaf, issuerKey, nested ? intermediateId : keyIdentifier);
+        if (mode !== "root-only") issuerCrls.push(new Uint8Array(list.toSchema().toBER(false)));
+        if (mode === "complete" || mode === "root-only") {
+          const parent = await evidence("crl", "good", root, issuer, rootKey);
+          issuerCrls.push(new Uint8Array(parent.toSchema().toBER(false)));
+        }
+        if (mode === "malformed") issuerCrls.push(Uint8Array.of(48, 12));
+        if (mode === "conflict") cms.crls = [await evidence("crl", "revoked", issuer, leaf, issuerKey)];
+        return;
+      }
       if (source === "adobe") {
         const crl = await evidence("crl", mode, issuer, leaf, issuerKey);
         const archive = new Sequence({ value: [new Constructed({
@@ -104,10 +122,13 @@ async function inspect(source: string, mode: string, dss = false) {
     });
   const certificate = new Uint8Array(root.toSchema().toBER(false));
   const fingerprintSha256 = new X509Certificate(certificate).fingerprint256;
-  const result = await verifyPdf(pdf, {
+  const pending = verifyPdf(pdf, {
+    issuerCrls,
     password: "synthetic", trustStore: mode === "disabled" ? null :
       { version: "test", anchors: [{ id: "root", certificate, fingerprintSha256 }] },
   });
+  for (const list of issuerCrls) list.fill(0);
+  const result = await pending;
   if (result.status !== "inspected") throw new Error(result.status);
   expect(result.signatures[0]?.integrity).toBe("passed");
   return result.signatures[0]!;
@@ -262,4 +283,44 @@ test("a trusted current path without status evidence or a timestamp stays unreso
     revocation: "unknown", revocationReason: "missing", timestamp: "absent",
     validity: "indeterminate", failures: [], unresolved: ["revocation-unknown", "timestamp-absent"],
   });
+});
+
+test.each([
+  ["good", "good", "good"], ["revoked", "revoked", "revoked"],
+  ["old", "stale", "unknown"], ["forged", "unverified", "unknown"],
+  ["other-key", "unrelated", "unknown"], ["key-usage", "unverified", "unknown"],
+])("local CRL checks issuer, freshness and status for %s", async (mode, status, revocation) => {
+  expect(await inspect("local", mode)).toMatchObject({
+    trust: "trusted", revocation, validity: revocation === "revoked" ? "invalid" : "indeterminate",
+    revocationChecks: [{ certificateIndex: 0, origin: "local", source: "crl", status }],
+  });
+});
+
+test("local lists require a trusted path and coverage of every non-root certificate", async () => {
+  expect(await inspect("local", "disabled")).toMatchObject({
+    revocation: "unknown", revocationReason: "path-unresolved", revocationChecks: [],
+  });
+  expect(await inspect("local", "partial")).toMatchObject({ revocation: "unknown" });
+  expect(await inspect("local", "root-only")).toMatchObject({
+    revocation: "unknown", revocationChecks: [{ status: "unrelated" }, { status: "good" }],
+  });
+  expect(await inspect("local", "complete")).toMatchObject({ revocation: "good" });
+});
+
+test("a good local list cannot hide malformed evidence or override embedded revocation", async () => {
+  expect(await inspect("local", "malformed")).toMatchObject({
+    revocation: "unknown", revocationChecks: [{ status: "good" }, { status: "unsupported" }],
+  });
+  expect(await inspect("local", "conflict")).toMatchObject({
+    revocation: "revoked", validity: "invalid",
+    revocationChecks: [{ origin: "cms", status: "revoked" }, { origin: "local", status: "good" }],
+  });
+});
+
+test("rejects excessive local lists before opening the PDF", async () => {
+  const max = new Uint8Array(256 * 1024);
+  for (const issuerCrls of [Array(9).fill(Uint8Array.of(0)), [new Uint8Array(max.length + 1)],
+    [max, max, max, max, Uint8Array.of(0)]]) {
+    expect(await verifyPdf(new Uint8Array(), { issuerCrls })).toEqual({ status: "limit-exceeded" });
+  }
 });

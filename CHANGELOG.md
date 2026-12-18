@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.0.7 (development)
+
+- Add manual refresh of selected Indian public CRLs, local file selection and per-certificate status in the phone harness.
+- Accept bounded offline DER issuer CRLs for current signer paths and report local evidence separately.
+
 ## 0.0.6 (development)
 
 - Restrict local diagnostics to fixed labels and signature numbers. Clarify inconclusive discovery.

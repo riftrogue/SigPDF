@@ -68,6 +68,8 @@ export type IntegrityResult = TimestampResult & {
 };
 
 export type VerifyOptions = {
+  /** Complete DER CRLs for the current document signer path. Never used as trust anchors. */
+  issuerCrls?: readonly Uint8Array[];
   password?: string;
   /** Explicit TSA anchors only. Disabled by default. */
   timestampTrustStore?: TrustStore;
@@ -114,7 +116,7 @@ export type RevisionAnalysis = {
 
 export type RevocationCheck = {
   certificateIndex: number;
-  origin: "cms" | "dss" | "adobe";
+  origin: "cms" | "dss" | "adobe" | "local";
   source: "ocsp" | "crl" | "other";
   status: "good" | "revoked" | "unknown" | "stale" | "unsupported" | "unverified" | "unrelated";
 };

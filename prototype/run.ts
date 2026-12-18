@@ -1,10 +1,10 @@
 import type { VerificationResult } from "@sigpdf/engine";
 
-export type Request = { selected: File | undefined; sample: string; password: string };
+export type Request = { selected: File | undefined; sample: string; password: string; crls?: File[] };
 export type Reply =
   | { kind: "local"; report: string }
   | { kind: "inspected"; result: VerificationResult; sampleTrust: boolean }
-  | { kind: "oversized" | "failed" };
+  | { kind: "oversized" | "crl-limit" | "failed" };
 type Outcome = Reply | { kind: "cancelled" | "timeout" };
 
 // One worker owns one inspection. Termination also interrupts synchronous parsing.

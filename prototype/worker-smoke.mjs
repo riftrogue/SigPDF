@@ -1,6 +1,6 @@
 // Exercise the built browser bundle under Node. This cannot test browser CSP or rendering.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { mock } from "node:test";
 import { startInspection } from "./run.ts";
@@ -53,8 +53,8 @@ if (!isMainThread) {
       return this.stopped;
     }
   };
-  async function run(sample, password = "synthetic", selected, interrupt) {
-    const job = startInspection({ sample, password, selected });
+  async function run(sample, password = "synthetic", selected, interrupt, crls = []) {
+    const job = startInspection({ sample, password, selected, crls });
     const worker = current;
     worker.onread = size => {
       assert.ok(size <= 10 * 1024 * 1024);
@@ -82,6 +82,17 @@ if (!isMainThread) {
   assert.doesNotMatch(local.report, /local\.pdf|synthetic|SigPDF test signer|ByteRange|Contents/i);
   assert.match(local.report, /Trust: indeterminate/);
   assert.match(local.report, /Chain: issuer-missing/);
+  const snapshot = new URL("../resources/trust-store/local-crls.json", import.meta.url);
+  const count = existsSync(snapshot) ? JSON.parse(readFileSync(snapshot)).length : 0;
+  assert.ok(local.report.includes("Local CRLs supplied: " + count));
+  const selected = new Blob([Buffer.from(pdf, "base64")]);
+  const extra = new File([Uint8Array.of(48, 0)], "PRIVATE.crl");
+  const manual = await run("original", "synthetic", selected, undefined, [extra]);
+  assert.ok(manual.report.includes("Local CRLs supplied: " + (count + 1)));
+  assert.doesNotMatch(manual.report, /PRIVATE/);
+  for (const files of [Array(9).fill(extra), [new Blob([new Uint8Array(262145)])]]) {
+    assert.equal((await run("original", "synthetic", selected, undefined, files)).kind, "crl-limit");
+  }
   assert.equal((await run("original", "", new Blob([new Uint8Array(10485761)]))).kind, "oversized");
   // Insert whitespace before the xref and update its offset. The old signed
   // range now covers different bytes, so this must fail integrity.

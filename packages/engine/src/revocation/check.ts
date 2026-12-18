@@ -1,4 +1,4 @@
-import { readArchiveCrl } from "./archive.ts";
+import { readCrl, type CrlReader } from "./archive.ts";
 import type { Dss } from "../pdf/dss.ts";
 import { fromDER } from "asn1js";
 import { Certificate, CertificateRevocationList, type SignedData } from "pkijs";
@@ -14,19 +14,18 @@ function decode(bytes: Uint8Array) {
 /** Only a complete, independently trusted path identifies authoritative issuers. */
 export async function checkRevocation(
   cms: SignedData["crls"], dss: Dss, chain: CertificateChain, trust: PathValidation["trust"], now: Date,
-  adobeRevocation?: "unchecked" | "evaluated", archiveCrls?: Uint8Array[],
+  adobeRevocation?: "unchecked" | "evaluated", archiveCrls?: Uint8Array[], local: readonly CrlReader[] = [],
 ): Promise<RevocationResult> {
   const dssStatus = dss.status;
   const evidence = [...(cms ?? []), ...dss.entries];
   const revocationChecks: RevocationCheck[] = [];
   const unknown = (revocationReason: RevocationResult["revocationReason"]): RevocationResult =>
     ({ dssStatus, revocation: "unknown", revocationReason, revocationChecks });
-  if (!evidence.length && !archiveCrls?.length) return unknown(adobeRevocation || dssStatus === "partial" ? "incomplete" : "missing");
+  if (!evidence.length && !archiveCrls?.length && !local.length) return unknown(adobeRevocation || dssStatus === "partial" ? "incomplete" : "missing");
   if (trust !== "trusted" || chain.certificates.length < 2) return unknown("path-unresolved");
   if ((archiveCrls?.length ?? 0) > 8 || evidence.length > 16 || (cms?.length ?? 0) > 8) return unknown("limit-exceeded");
-  const archived = (archiveCrls ?? []).map(bytes => {
-    try { return readArchiveCrl(bytes); } catch { return undefined; }
-  });
+  const archived = (archiveCrls ?? []).map(readCrl);
+  const lists = [...archived, ...local];
   let complete = (!adobeRevocation || archived.length > 0) && dssStatus !== "partial";
   try {
     const path = chain.certificates.map(entry => decode(entry.certificate));
@@ -47,14 +46,15 @@ export async function checkRevocation(
         revocationChecks.push({ certificateIndex, origin, source, status });
         if (status === "good") good = true;
       }
-      for (const verify of archived) {
+      for (const [index, verify] of lists.entries()) {
+        const origin = index < archived.length ? "adobe" : "local";
         let status: RevocationCheck["status"] = "unsupported";
         try {
           if (verify) status = await verify(subject, issuer, now);
         } catch {
           status = "unverified";
         }
-        revocationChecks.push({ certificateIndex, origin: "adobe", source: "crl", status });
+        revocationChecks.push({ certificateIndex, origin, source: "crl", status });
         if (status === "good") good = true;
         if (status === "unsupported" || status === "unverified") complete = false;
       }

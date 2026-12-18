@@ -2,7 +2,7 @@
 
 SigPDF is a general-purpose TypeScript engine for checking digital signatures in local PDFs. The initial focus is Indian government and DSC-signed documents. The planned offline-first PWA will process files on the device without uploads, accounts or telemetry.
 
-**Development version 0.0.6.** The engine checks signed bytes and current certificate paths for supported RSA and ECDSA profiles. Coverage, revision, timestamp and revocation checks are incomplete. The engine reports invalid or indeterminate results. Use synthetic documents for local testing.
+**Development version 0.0.7.** The engine checks signed bytes and current certificate paths for supported RSA and ECDSA profiles. Coverage, revision, timestamp and revocation checks are incomplete. The engine reports invalid or indeterminate results. Use synthetic documents for local testing.
 
 ## Repository layout
 
@@ -46,6 +46,8 @@ Keep the tab visible while checking the elapsed time and longest gap between ani
 
 The worker smoke test runs the built bundle in Node with simulated browser messaging. The benchmark measures the engine separately using synthetic PDFs. See [reliability measurements](ROADMAP.md#3-reliability-fr-0107).
 
+To include selected public Indian issuer lists, run `corepack pnpm refresh:crls` before `corepack pnpm phone`. Only the explicit refresh contacts issuer repositories. Refreshing replaces a local, ignored snapshot. The phone build works without it. See [sources, report order and freshness limits](resources/trust-store/README.md#optional-offline-revocation-lists).
+
 ## Workspace API
 
 ```ts
@@ -74,6 +76,8 @@ The engine recognizes `adbe.pkcs7.detached` and a limited [`ETSI.CAdES.detached`
 For supported signatures, `signature.signer` exposes the original certificate bytes, subject, issuer, serial number, UTC validity dates, RSA or EC key details and SHA-256 fingerprint. Treat all names as untrusted. The fingerprint identifies the certificate even when signed-byte integrity fails.
 
 `signature.chain.certificates` contains the signer followed by each issuer the engine could link from the document and the configured store. `signature.chain.status` explains where the search stopped. A self-signed endpoint outside the loaded store is untrusted. A missing issuer can mean the document omitted the root. See [chain building limits](ARCHITECTURE.md#embedded-certificate-chain-building).
+
+For offline issuer lists, pass `verifyPdf(bytes, { password, issuerCrls: [signerIssuerDer, parentIssuerDer] })`. Each element is a complete DER-encoded CRL in a Uint8Array. Supply up to eight lists, 256 KiB each and 1 MiB combined. The engine checks them against the current document signer path and reports `origin: "local"`. The caller supplies the bytes. The phone harness accepts additional DER files for local PDFs. The same limits apply to the combined set.
 
 [Offline revocation checks](ARCHITECTURE.md#offline-revocation-prototype) use supported OCSP responses and CRLs from CMS, [signed Adobe CRL archives](ARCHITECTURE.md#large-signed-revocation-archives) or the global PDF DSS arrays. Each check identifies its origin. The engine accepts a limited set of delegated OCSP responders. See `dssStatus` for extraction limitations. `revocationChecks` reports each observation and `revocationReason` explains the aggregate. Missing evidence stays unknown. When `adobeRevocation` is `evaluated`, inspect checks with `origin` set to `adobe` for the outcomes. A stale archive leaves current status unresolved unless other fresh evidence is available. A good result covers the checked path only and cannot establish overall validity.
 

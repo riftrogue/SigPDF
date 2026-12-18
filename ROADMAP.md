@@ -75,6 +75,10 @@ Changing the PDF version digit at offset 7 in a copy of each file caused all 12 
 
 One privately tested e-Aadhaar opened on Android. Its detached RSA SHA-256 signature passed integrity and path trust with current-file coverage and no later bytes. Revocation evidence was missing and the signature timestamp absent. Validity remained indeterminate. The sanitized report cannot establish UIDAI identity or compatibility across issuers. No personal file or identifiers were collected. e-PAN remains untested.
 
+### Offline issuer list check (0.0.7)
+
+On 2026-12-18 the [four-list snapshot](resources/trust-store/README.md#optional-offline-revocation-lists) was checked against the hash-pinned Gazette 2025/267054 with fetch blocked during verification. Integrity and path trust passed. SignX CA and CCA India lists were stale for the intermediate certificates and no list covered the signer. Revocation stayed unknown and overall validity remained indeterminate. Testing the refreshed harness on Android with a privately held document remains pending.
+
 ## 3. Reliability (FR-01–07)
 
 **First hardening pass (0.0.4).** Synthetic regression tests cover truncated encrypted inputs, shared signature slots, malformed ranges, conflicting CMS attributes, embedded content and certificate and hashing budgets. These checks run after PDF.js opens the file. The local harness now runs each inspection in a disposable worker with cancellation and timeout handling. Broader fuzzing, independent samples and peak memory measurements remain open.

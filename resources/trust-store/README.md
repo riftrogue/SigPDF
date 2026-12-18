@@ -26,3 +26,22 @@ The SHA-256 value was computed locally. The [CCA out-of-band thumbprint check](h
 3. Run `node resources/trust-store/bundle.mjs` from the repository root. Review the generated engine module and run `corepack pnpm test`. The test command checks that the bundled data matches the manifest and PEM.
 
 The generator runs offline. The runtime ships the DER bytes in the engine module and never downloads roots or CRLs. Updated anchors require an updated bundle. Matching an anchor enables the [current-time policy checks](../../ARCHITECTURE.md#current-time-certificate-path-validation). Revocation and signing-time evidence remain unresolved.
+
+## Optional offline revocation lists
+
+Run `corepack pnpm refresh:crls` explicitly before building the phone harness. This maintenance command contacts the fixed public sources below over HTTPS without using any PDF, extracted URLs or certificate serial numbers from users. It verifies pinned issuer certificates and list signatures and requires the issuer's update interval to include the device time. A failure leaves the previous local snapshot in place. The command provides no rollback protection against replay of an older, still-current signed list.
+
+The build embeds the ignored `local-crls.json` snapshot if present. A clean checkout starts with zero lists. Rebuild after refreshing. Verification rechecks each list against the actual trusted path and current clock. Issuer pins in the refresh script cannot authorize a document signer. Refreshing does not change the trust store.
+
+The table follows the order in the diagnostic report. Additional selected files follow in selection order. Observations are from 2026-12-18 UTC and can change on refresh.
+
+| Public issuer | thisUpdate (UTC date) | nextUpdate (UTC date) | Local age check |
+| --- | --- | --- | --- |
+| [CCA India 2022](https://cca.gov.in/root_certificate.html) | 2026-12-09 | 2027-01-15 | Stale |
+| [Capricorn CA 2022](https://www.certificate.digital/digital-repository/) | 2026-12-18 | 2026-12-26 | Within seven days |
+| [Capricorn Document Signer 2022](https://www.certificate.digital/digital-repository/) | 2026-12-18 | 2026-12-26 | Within seven days |
+| [SignX CA 2022](https://www.signxca.com/repository/crl/) | 2026-08-31 | 2027-08-31 | Stale |
+
+Section 4.9.7 of the [RCAI practice statement](https://cca.gov.in/sites/files/pdf/root-CA/RCAI-INDIA-CPS-VER-4.5.pdf#page=25) describes issuance at least every seven days. [Capricorn's practice statement](https://www.certificate.digital/repository/cps-v4.1.0.pdf#page=29) describes at least every 24 hours. Publication guidance cannot establish that the retrieved copy is the latest. Keep the seven-day cap and the issuer's earlier expiry where applicable. An unrelated list supplies no evidence for the certificate being checked.
+
+The [SignX Class 3 Organization list](https://signxca.com/repository/crl/SignXClass3Organization.crl) measured 328,854 bytes and 8,507 entries. It exceeds both the 256 KiB and 8,192-entry limits and is excluded. No issuer coverage for e-Aadhaar is assumed.

@@ -5,7 +5,7 @@ function label(value: unknown, allowed: string) {
   return allowed.split(" ").find(item => item === value) ?? "unknown";
 }
 
-export function diagnostics(result: VerificationResult): string {
+export function diagnostics(result: VerificationResult, listCount = 0): string {
   const lines = ["SigPDF · Local diagnostics"];
   if (result.status !== "inspected") {
     lines.push("Status: " + label(result.status,
@@ -13,6 +13,7 @@ export function diagnostics(result: VerificationResult): string {
     if (result.status === "none-detected") lines.push("Discovery inconclusive.");
     return lines.join("\n");
   }
+  lines.push("Local CRLs supplied: " + listCount);
   for (const [i, s] of result.signatures.entries()) {
     const issues = new Set(s.trustIssues.map(issue => label(issue.code,
       "store-disabled store-unavailable anchor-missing untrusted-root incomplete-path invalid-certificate " +
@@ -35,6 +36,12 @@ export function diagnostics(result: VerificationResult): string {
       "Permission: " + label(s.modificationPermission, "not-applicable indeterminate permitted prohibited"),
       "Validity: " + label(s.validity, "invalid indeterminate"),
     );
+    const local = s.revocationChecks.filter(check => check.origin === "local");
+    for (let index = 0; index < s.chain.certificates.length - 1; index++) {
+      const statuses = local.filter(check => check.certificateIndex === index)
+        .map(check => label(check.status, "good revoked unknown stale unsupported unverified unrelated"));
+      if (statuses.length) lines.push("Local CRLs for " + (index ? "CA " + index : "signer") + ": " + statuses.join(", "));
+    }
     if (issues.size) lines.push("Trust issues: " + [...issues].join(", "));
     if (s.cmsLimit) lines.push("CMS limit: " + label(s.cmsLimit, "node-count nesting-depth certificate-count"));
     if (s.certificateBinding) lines.push("Binding: " + label(s.certificateBinding, "matched mismatch missing unsupported indeterminate"));

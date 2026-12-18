@@ -36,3 +36,19 @@ test.each(["password-required", "incorrect-password", "open-failed", "none-detec
   const note = status === "none-detected" ? "\nDiscovery inconclusive." : "";
   expect(diagnostics(result)).toBe("SigPDF · Local diagnostics\nStatus: " + status + note);
 });
+
+test("local CRL statuses stay separate by path position and suppress untrusted strings", async () => {
+  const { bytes, trustStore } = await inspectionInput(undefined, "trusted");
+  const result = await verifyPdf(bytes, { password: "synthetic", trustStore });
+  if (result.status !== "inspected") throw new Error(result.status);
+  const s = result.signatures[0]!;
+  Object.assign(s, { revocationChecks: [
+    { origin: "local", certificateIndex: 0, status: "stale" },
+    { origin: "local", certificateIndex: 0, status: "PRIVATE" },
+    { origin: "cms", certificateIndex: 0, status: "revoked" },
+  ] });
+  const report = diagnostics(result, 2);
+  expect(report).toContain("Local CRLs supplied: 2");
+  expect(report).toContain("Local CRLs for signer: stale, unknown");
+  expect(report).not.toMatch(/PRIVATE|revoked/);
+});

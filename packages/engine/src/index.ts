@@ -1,3 +1,4 @@
+import { prepareIssuerCrls } from "./revocation/archive.ts";
 import { readDss } from "./pdf/dss.ts";
 import { decideSignature, summarizeDocument } from "./verification/decision.ts";
 import { checkRevocation } from "./revocation/check.ts";
@@ -28,6 +29,8 @@ export async function verifyPdf(
   let failure: "open-failed" | "discovery-failed" = "open-failed";
   try {
     const now = new Date();
+    const issuerCrls = prepareIssuerCrls(options.issuerCrls ?? []);
+    if (issuerCrls === "limit-exceeded") return { status: "limit-exceeded" };
     const bytes = new Uint8Array(input);
     const store = loadTrustStore(options.trustStore);
     const timestampStore = loadTrustStore(options.timestampTrustStore ?? null);
@@ -46,7 +49,8 @@ export async function verifyPdf(
       for (const item of found.signatures) {
         const { evidence, archiveCrls, ...check } = await verifyIntegrity(bytes, item, local.anchors, timestampContext);
         const path = validatePath(check.chain, local, now);
-        const status = await checkRevocation(evidence, dss, check.chain, path.trust, now, check.adobeRevocation, archiveCrls);
+        const status = await checkRevocation(evidence, dss, check.chain, path.trust, now,
+          check.adobeRevocation, archiveCrls, issuerCrls);
         if (status.revocationChecks.some(entry => entry.origin === "adobe")) check.adobeRevocation = "evaluated";
         const revision = analyzeRevision(bytes, item);
         if (check.integrity === "passed") checkPermissions(bytes, item, revision);

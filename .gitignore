@@ -19,3 +19,6 @@ coverage/
 *.[kK][eE][yY][sS][tT][oO][rR][eE]
 *.[pP][eE][mM]
 !resources/trust-store/*.pem
+
+# Explicitly refreshed public CRL snapshots
+/resources/trust-store/local-crls.json*
