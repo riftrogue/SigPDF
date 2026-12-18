@@ -25,7 +25,7 @@ import { verifyPdf } from "@sigpdf/engine";
 const result = await verifyPdf(bytes, { password: "synthetic" });
 if (result.status === "inspected") {
   for (const signature of result.signatures) {
-    const { integrity, trust, modifications, validity } = signature;
+    const { integrity, chain, trust, modifications, validity } = signature;
     // Present each check separately. Certificate names are untrusted input.
   }
 }
@@ -34,6 +34,10 @@ if (result.status === "inspected") {
 Pass a `Uint8Array` up to 10 MiB. Omit the options for unencrypted input. In a Vite browser entry, import `"@sigpdf/engine/vite"` once to configure the bundled PDF worker. The private package exports TypeScript source.
 
 An inspection can return `password-required`, `incorrect-password`, `open-failed`, `discovery-failed`, `limit-exceeded` or `none-detected`. None establishes that the PDF is unsigned. For inspected signatures, failed integrity means invalid. All other overall results remain indeterminate.
+
+For supported signatures, `signature.signer` exposes the original certificate bytes, subject, issuer, serial number, UTC validity dates, RSA key details and SHA-256 fingerprint. Treat all names as untrusted. The fingerprint identifies the certificate even when signed-byte integrity fails.
+
+`signature.chain.certificates` contains the signer followed by each issuer the engine could link using embedded certificates. `signature.chain.status` explains where the search stopped. Even `self-signed-end` leaves trust unchecked. A missing issuer can mean the document omitted the root. See [chain building limits](ARCHITECTURE.md#embedded-certificate-chain-building).
 
 ## Project references
 

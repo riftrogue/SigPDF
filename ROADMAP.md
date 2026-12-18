@@ -25,6 +25,8 @@ Node tests cover missing and incorrect passwords. Those two browser results were
 - Assess coverage, revisions and possible prohibited changes. Expose structured results for each signature and the document.
 - Test that unsupported or incomplete checks are explicit and that missing offline revocation evidence remains unknown.
 
+**Progress.** Signer inspection and embedded candidate path building are implemented for the [limited RSA profile](ARCHITECTURE.md#embedded-certificate-chain-building). Node tests exercise synthetic three-certificate paths through the PDF API. Explicit trust anchors and path validation remain pending.
+
 ## 3. Reliability (FR-01–07)
 
 - Test valid, unsigned, encrypted, tampered, malformed and multiple-signature PDFs. Include invalid byte ranges and resource limits.

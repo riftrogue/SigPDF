@@ -3,7 +3,10 @@ import { openPdf } from "./pdf/openPdf.ts";
 import { discoverSignatures } from "./pdf/signatures.ts";
 import type { SignatureResult, VerificationResult, VerifyOptions } from "./types.ts";
 
-export type { SignatureResult, VerificationResult, VerifyOptions } from "./types.ts";
+export type {
+  CertificateChain, CertificateDetails, NameAttribute, SignerCertificate,
+  SignatureResult, VerificationResult, VerifyOptions,
+} from "./types.ts";
 export const maxPdfBytes = 10 * 1024 * 1024;
 
 /** Inspect a snapshot of the original PDF. No result currently establishes full validity. */

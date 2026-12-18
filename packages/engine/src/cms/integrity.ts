@@ -1,8 +1,10 @@
-import { fromBER, ObjectIdentifier, OctetString } from "asn1js";
+import { Constructed, Sequence, fromBER, ObjectIdentifier, OctetString } from "asn1js";
 import {
   Certificate, ContentInfo, IssuerAndSerialNumber, SignedData, SignedDataVerifyError,
   type SignerInfo,
 } from "pkijs";
+import { buildChain, type EmbeddedCertificate } from "../certificates/chain.ts";
+import { inspectCertificate } from "../certificates/inspect.ts";
 import type { Candidate } from "../pdf/signatures.ts";
 import type { IntegrityResult } from "../types.ts";
 
@@ -25,9 +27,27 @@ function supportedAttributes(signer: SignerInfo): boolean {
     digest.valueBlock.valueHexView.byteLength === 32;
 }
 
-/** Verify only the two declared spans. No chain, coverage or revision decision. */
+// PKI.js preserves CertificateSet order. Retain the original encoded bytes for fingerprints.
+function embeddedCertificates(info: ContentInfo, cms: SignedData): EmbeddedCertificate[] {
+  const set = info.content instanceof Sequence ? info.content.valueBlock.value[3] : undefined;
+  if (!(set instanceof Constructed) || set.idBlock.tagClass !== 3 || set.idBlock.tagNumber !== 0) {
+    return [];
+  }
+  const entries: EmbeddedCertificate[] = [];
+  for (const [index, cert] of (cms.certificates ?? []).entries()) {
+    const node = set.valueBlock.value[index];
+    if (cert instanceof Certificate && node instanceof Sequence) {
+      entries.push({ cert, bytes: node.valueBeforeDecodeView });
+    }
+  }
+  return entries;
+}
+
+/** Check signed spans and assemble an embedded candidate path without deciding trust. */
 export async function verifyIntegrity(bytes: Uint8Array, item: Candidate): Promise<IntegrityResult> {
-  const unknown = { integrity: "indeterminate", trust: "unchecked" } as const;
+  const unknown: IntegrityResult = {
+    integrity: "indeterminate", trust: "unchecked", chain: { status: "not-built", certificates: [] },
+  };
   const unsupported = { ...unknown, integrity: "unsupported" } as const;
   if (item.status !== "extracted" || item.subFilter !== "adbe.pkcs7.detached") return unsupported;
   const [first, start, end, length] = item.byteRange;
@@ -52,20 +72,14 @@ export async function verifyIntegrity(bytes: Uint8Array, item: Candidate): Promi
         ![rsa, "1.2.840.113549.1.1.11"].includes(signer.signatureAlgorithm.algorithmId) ||
         !supportedAttributes(signer)) return unsupported;
 
-    const matches = cms.certificates?.filter((cert): cert is Certificate =>
-      cert instanceof Certificate && cert.issuer.isEqual(sid.issuer) &&
-      cert.serialNumber.isEqual(sid.serialNumber));
-    if (matches?.length !== 1) return unknown;
-    const cert = matches[0]!;
-    if (cert.subjectPublicKeyInfo.algorithm.algorithmId !== rsa) return unsupported;
-    const cn = cert.subject.typesAndValues.find(a => a.type === "2.5.4.3")?.value.valueBlock.value;
-    const result: IntegrityResult = {
-      ...unknown,
-      signer: {
-        commonName: typeof cn === "string" ? cn : null,
-        certificate: new Uint8Array(cert.toSchema().toBER(false)),
-      },
-    };
+    const embedded = embeddedCertificates(info, cms);
+    const matches = embedded.filter(({ cert }) =>
+      cert.issuer.isEqual(sid.issuer) && cert.serialNumber.isEqual(sid.serialNumber));
+    if (matches.length !== 1) return unknown;
+    const leaf = matches[0]!;
+    if (leaf.cert.subjectPublicKeyInfo.algorithm.algorithmId !== rsa) return unsupported;
+    const result: IntegrityResult = { ...unknown };
+    result.signer = await inspectCertificate(leaf.cert, leaf.bytes.slice());
     const signed = new Uint8Array(start + length);
     signed.set(bytes.subarray(0, start));
     signed.set(bytes.subarray(end, end + length), start);
@@ -76,6 +90,7 @@ export async function verifyIntegrity(bytes: Uint8Array, item: Candidate): Promi
       // PKI.js 4 reports a signed message-digest mismatch as code 15.
       if (error instanceof SignedDataVerifyError && error.code === 15) result.integrity = "failed";
     }
+    result.chain = await buildChain(leaf, result.signer, embedded);
     return result;
   } catch {
     return unknown;

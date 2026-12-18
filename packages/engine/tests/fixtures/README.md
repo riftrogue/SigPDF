@@ -21,3 +21,7 @@ ciphertext. If the PDF layout changes, review the expected ranges in the test.
 The standalone CMS fixture `attributes.txt` exercises signed attributes. Generate
 it with the same NODE_PATH using
 `printf 'synthetic signed bytes' | node sign.cjs --attributes | base64 > attributes.txt`.
+
+`chain.ts` uses Web Crypto and PKI.js to generate temporary RSA keys and synthetic
+certificates during tests. It replaces only the reserved CMS slot of an in-memory
+copy of the signed sample and signs the original spans. No key files are written.

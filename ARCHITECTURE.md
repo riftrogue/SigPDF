@@ -51,6 +51,35 @@ ASN1.js decodes one CMS object with zero padding. PKI.js uses Web Crypto to chec
 
 A cryptographic mismatch fails integrity. Unsupported profiles and inconclusive parsing or crypto errors cannot pass. A pass applies only to the declared spans. It cannot establish signature dictionary binding, PDF coverage, trust, time validity, revocation or permitted revisions. These checks remain pending. The prototype copies the signed spans into memory for Web Crypto and runs CMS parsing on the main thread.
 
+### Signer certificate inspection
+
+For the supported CMS profile, the engine matches a unique X.509 certificate by issuer and serial. It uses the corresponding original ASN.1 certificate bytes in the CMS certificate set for the public `certificate` field and SHA-256 fingerprint. This relies on PKI.js preserving certificate order. The fingerprint is null if the digest is unavailable.
+
+The engine reads [RFC 5280 certificate fields](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.1.2) through the [PKI.js Certificate API](https://pkijs.org/docs/api/classes/Certificate/). Subject and issuer attributes are ordered lists with repeated OIDs preserved and null for non-text values. Flattening loses multi-valued RDN boundaries, so these fields are for inspection only. Serial numbers are hexadecimal to avoid numeric precision loss. UTC dates describe the stated validity period. Time validity, path validation, revocation and identity checks remain pending. Untrusted certificate data can accompany a failed signature.
+
+### Embedded certificate chain building
+
+The engine constructs a candidate path from the CMS signer toward its issuers. This step follows the separation between [path building](https://www.rfc-editor.org/rfc/rfc4158.html#section-5) and [path validation](https://www.rfc-editor.org/rfc/rfc5280.html#section-6). It only searches embedded X.509 certificates. It performs no network retrieval and has no trust anchors.
+
+The engine matches the child's encoded issuer name to each candidate's encoded subject name. It uses PKI.js to verify the child's certificate signature with each matching key. A name match alone cannot extend the path. This prototype requires exact name encodings, RSA keys and SHA-256 with PKCS#1 v1.5 signatures. Equivalent names in different encodings may be missed. The engine does not yet use key identifiers or explore alternate paths.
+
+The chain retains the unambiguous prefix in signer-first order. The engine returns a stopping reason separately from signed-byte integrity.
+
+| Status | Meaning |
+| --- | --- |
+| `not-built` | No supported signer was available for path building. |
+| `self-signed-end` | The final certificate verified its own signature. It remains untrusted. |
+| `issuer-missing` | No embedded subject matched the current issuer. |
+| `signature-mismatch` | Matching candidates were checked and none verified this link. |
+| `ambiguous` | Multiple distinct candidates verified the link. |
+| `cycle` | The next certificate already occurs earlier in the path. |
+| `unsupported` or `indeterminate` | An unsupported algorithm or unresolved check prevented a unique choice. |
+| `limit-exceeded` | Traversal would exceed 16 embedded certificates, eight path entries or 32 verification attempts per CMS. |
+
+Identical issuer encodings are deduplicated after unique signer selection. Limits apply to traversal after CMS parsing. The builder makes no CA authorization, key usage, validity period, policy or revocation decision. These checks belong to the future trust validation step. A path may be inspectable even if the PDF signature fails.
+
+## Deployment
+
 GitHub Actions is planned for CI. The web app should build to self-hostable static files. Cloudflare Pages is a proposed hosting option.
 
 ## Decisions to validate
