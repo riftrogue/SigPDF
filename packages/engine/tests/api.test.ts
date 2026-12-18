@@ -12,7 +12,10 @@ test.each([
   const result = await verifyPdf(bytes, { password: "synthetic" });
   expect(result).toMatchObject({
     status: "inspected",
+    document: { validity: "invalid", invalidSignatureIndices: [0], unresolvedSignatureIndices: [0] },
     signatures: [{
+      failures: changed ? ["integrity-failed", "certificate-untrusted"] : ["certificate-untrusted"],
+      unresolved: ["revocation-unknown", "timestamp-absent"],
       integrity, validity: "invalid", trust: "untrusted", modifications: "no-later-bytes", coverage: "current-file",
       trustIssues: [{ code: "untrusted-root", certificateIndex: 0 }],
       signer: { commonName: "sigPDF synthetic test" },

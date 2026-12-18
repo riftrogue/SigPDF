@@ -1,3 +1,4 @@
+import { decideSignature, summarizeDocument } from "./verification/decision.ts";
 import { checkRevocation } from "./revocation/check.ts";
 import { checkPermissions } from "./pdf/permissions.ts";
 import { analyzeRevision } from "./pdf/revisions.ts";
@@ -9,6 +10,7 @@ import { discoverSignatures } from "./pdf/signatures.ts";
 import type { SignatureResult, VerificationResult, VerifyOptions } from "./types.ts";
 
 export type {
+  DocumentDecision, SignatureDecision, SignatureFailure, UnresolvedCheck,
   CertificateChain, CertificateDetails, NameAttribute, PathValidation, SignerCertificate, TrustIssue,
   RevocationCheck, RevocationResult, RevisionAnalysis, RevisionChange, TimestampResult, SignatureAlgorithm, SignatureResult, TrustStore, TrustStoreStatus, VerificationResult, VerifyOptions,
 } from "./types.ts";
@@ -43,16 +45,12 @@ export async function verifyPdf(
         const status = await checkRevocation(evidence, check.chain, path.trust, now);
         const revision = analyzeRevision(bytes, item);
         if (check.integrity === "passed") checkPermissions(bytes, item, revision);
-        const result: SignatureResult = {
-          ...check,
-          ...path,
-          ...status,
+        const observations = {
+          ...check, ...path, ...status, ...revision,
           trustStore: { ...local.info },
           extraction: item.status,
-          validity: status.revocation === "revoked" || check.integrity === "failed" || path.trust === "untrusted" ||
-            revision.modificationPermission === "prohibited" ? "invalid" : "indeterminate",
-          ...revision,
         };
+        const result: SignatureResult = { ...observations, ...decideSignature(observations) };
         if (item.status === "extracted") {
           const [, , offset, length] = item.byteRange;
           result.details = {
@@ -64,7 +62,7 @@ export async function verifyPdf(
         }
         signatures.push(result);
       }
-      return { status: "inspected", signatures };
+      return { status: "inspected", document: summarizeDocument(signatures), signatures };
     } finally {
       await opened.close();
     }

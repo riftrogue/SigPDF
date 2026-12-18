@@ -24,8 +24,9 @@ import { verifyPdf } from "@sigpdf/engine";
 
 const result = await verifyPdf(bytes, { password: "synthetic" });
 if (result.status === "inspected") {
+  const { validity, invalidSignatureIndices, unresolvedSignatureIndices } = result.document;
   for (const signature of result.signatures) {
-    const { integrity, chain, trust, trustIssues, evaluatedAt, validity } = signature;
+    const { integrity, trust, trustIssues, failures, unresolved } = signature;
     // Present each check separately. Certificate names are untrusted input.
   }
 }
@@ -33,7 +34,9 @@ if (result.status === "inspected") {
 
 Pass a `Uint8Array` up to 10 MiB. Omit the options for unencrypted input. In a Vite browser entry, import `"@sigpdf/engine/vite"` once to configure the bundled PDF worker. The private package exports TypeScript source.
 
-An inspection can return `password-required`, `incorrect-password`, `open-failed`, `discovery-failed`, `limit-exceeded` or `none-detected`. None establishes that the PDF is unsigned. Failed integrity, an untrusted path or a prohibited modification makes overall validity invalid under the current policy. Otherwise validity remains indeterminate.
+An inspection can return `password-required`, `incorrect-password`, `open-failed`, `discovery-failed`, `limit-exceeded` or `none-detected`. None establishes that the PDF is unsigned.
+
+For inspected documents, `result.document.validity` is `invalid` if any signature fails and `indeterminate` otherwise. Both index lists refer to zero-based positions in `result.signatures`. A signature can have both conclusive `failures` and `unresolved` checks. See the [decision rules](ARCHITECTURE.md#verification-decisions) for how to interpret the codes.
 
 `signature.algorithm` identifies the supported CMS scheme and hash. The engine handles detached RSA PKCS#1 v1.5, RSA-PSS and ECDSA signatures with SHA-256, SHA-384 and SHA-512. See the [algorithm limits](ARCHITECTURE.md#signature-algorithms) for supported keys and parameters.
 

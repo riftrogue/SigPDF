@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Summarize inspected documents and report every conclusive failure and unresolved check per signature. Preserve mixed results across multiple signatures.
 - Check issuer-signed OCSP responses and full CRLs embedded in CMS offline. Report per-certificate observations and reject verified revocations independently of signed-byte integrity.
 - Check embedded RFC 3161 signature timestamp tokens and their authority paths for a limited profile. Report missing tokens as `absent` after successful inspection.
 - Report structural coverage, later updates and unexplained trailing data per signature. Replace the placeholder modification status with an observation and a separate permission result.

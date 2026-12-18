@@ -75,6 +75,21 @@ test("two genuine signatures cover different revisions of an encrypted PDF", asy
     expect.objectContaining({ integrity: "passed", coverage: "current-file", laterUpdates: 0 }),
     expect.objectContaining({ integrity: "passed", coverage: "earlier-revision", laterUpdates: 1 }),
   ]));
+
+  // Only the second signature covers the appended page. Disable anchors to
+  // isolate the digest failure from the two synthetic self-signed paths.
+  const changed = Buffer.from(signed);
+  const width = changed.indexOf("300 200", base.length);
+  expect(width).toBeGreaterThan(base.length);
+  changed.write("301", width, "ascii");
+  const mixed = await verifyPdf(changed, { password: "synthetic", trustStore: null });
+  if (mixed.status !== "inspected") throw new Error(mixed.status);
+  const index = mixed.signatures.findIndex(s => s.coverage === "current-file");
+  expect(mixed.signatures[index]?.failures).toEqual(["integrity-failed"]);
+  expect(mixed.signatures[1 - index]?.validity).toBe("indeterminate");
+  expect(mixed.document).toEqual({
+    validity: "invalid", invalidSignatureIndices: [index], unresolvedSignatureIndices: [0, 1],
+  });
 });
 
 test.each([" \r\n", "unexpected", "\n%%EOF\n"])("reports unaccounted trailing bytes %j", async tail => {

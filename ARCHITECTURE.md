@@ -37,6 +37,21 @@ The API snapshots up to 10 MiB before the first await. This protects the signed 
 
 The adapter uses the PDF.js legacy build. The engine closes successful opens in a finally block. Treat `open-failed` as unresolved. Opening a document establishes neither signature presence nor validity.
 
+### Verification decisions
+
+After inspection the engine applies the [SRS result rules](SRS.md#result-interpretation) to each signature independently. The decision functions accept only the check outcomes. They do not parse PDF input, read the clock or choose trust anchors.
+
+| Failure code | Meaning under the current verification policy |
+| --- | --- |
+| `integrity-failed` | The detached signature or signed digest failed verification. |
+| `certificate-untrusted` | The current-time path check found a conclusive failure. See `trustIssues`. |
+| `certificate-revoked` | Fresh verified evidence identifies a revoked certificate in the path. See `revocationChecks`. |
+| `modification-prohibited` | An observed edit violates a supported signed restriction. |
+
+Any failure makes that signature invalid. The engine records every failure and retains the unresolved checks alongside them. Unsupported extraction suppresses the redundant unsupported integrity code. Partial coverage and uncertain permissions remain unresolved. An unsigned timestamp attribute can fail independently of the outer signature. The timestamp code records why trusted signing time remains unresolved, including when the token is absent. The current profile never establishes full validity.
+
+For inspected documents, any invalid signature makes the document decision invalid. Otherwise the decision is indeterminate. The two zero-based index lists point to the original signature results in discovery order. An invalid signature can also have unresolved checks. The document decision does not establish that other signatures failed or that the entire document was altered. Opening errors, incomplete discovery and empty discovery return their existing statuses without a document decision.
+
 ### Signature discovery prototype
 
 Run `corepack pnpm phone` to build and serve the test page on this device at `http://127.0.0.1:4173/`. Leave the file picker empty and try a blank password, a wrong password and then `synthetic`. The original sample should pass signed-byte integrity. Switch to the tampered copy and enter the same password to see integrity fail. Both samples have one signature with 4096 bytes of padded contents. Use only test files. The preview serves built assets on loopback. The page has no upload endpoint and blocks outbound connections via its content security policy.
@@ -112,7 +127,7 @@ References include [SHA-2 in CMS](https://www.rfc-editor.org/rfc/rfc5754.html), 
 
 For the supported CMS profile, the engine matches a unique X.509 certificate by issuer and serial. It uses the corresponding original ASN.1 certificate bytes in the CMS certificate set for the public `certificate` field and SHA-256 fingerprint. This relies on PKI.js preserving certificate order. The fingerprint is null if the digest is unavailable.
 
-The engine reads [RFC 5280 certificate fields](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.1.2) through the [PKI.js Certificate API](https://pkijs.org/docs/api/classes/Certificate/). Subject and issuer attributes are ordered lists with repeated OIDs preserved and null for non-text values. Flattening loses multi-valued RDN boundaries, so these fields are for inspection only. Serial numbers are hexadecimal to avoid numeric precision loss. UTC dates describe the stated validity period. Path validation uses device time. Revocation and identity checks remain pending. Untrusted certificate data can accompany a failed signature.
+The engine reads [RFC 5280 certificate fields](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.1.2) through the [PKI.js Certificate API](https://pkijs.org/docs/api/classes/Certificate/). Subject and issuer attributes are ordered lists with repeated OIDs preserved and null for non-text values. Flattening loses multi-valued RDN boundaries, so these fields are for inspection only. Serial numbers are hexadecimal to avoid numeric precision loss. UTC dates describe the stated validity period. Path validation uses device time. Identity checks remain pending. Offline revocation is evaluated separately. Untrusted certificate data can accompany a failed signature.
 
 ### Embedded certificate chain building
 
@@ -155,7 +170,7 @@ The initial policy covers part of [RFC 5280 path processing](https://www.rfc-edi
 - Duplicate extensions and malformed supported fields fail the profile. Unsupported critical extensions and unimplemented name or policy constraints prevent a trusted result. Complete policy processing, alternative path search, revocation and timestamp validation remain outside this profile.
 - A conclusive failure takes precedence over unresolved checks. An unconfigured self-signed endpoint is untrusted with a loaded store. Missing issuers, ambiguous candidates and unavailable stores leave trust indeterminate absent an independent failure.
 
-The API reports trust separately from CMS integrity. A tampered document may carry a trusted certificate path. Failed integrity or untrusted paths yield invalid overall results. All other overall results remain indeterminate while required checks are missing. The bundled root is a development pin with outstanding out-of-band confirmation.
+The API reports trust separately from CMS integrity. A tampered document may carry a trusted certificate path. See [verification decisions](#verification-decisions) for the combined result. The bundled root is a development pin with outstanding out-of-band confirmation.
 
 ## Deployment
 

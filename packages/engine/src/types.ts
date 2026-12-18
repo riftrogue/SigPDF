@@ -115,9 +115,30 @@ export type RevocationResult = {
   revocationChecks: RevocationCheck[];
 };
 
-export type SignatureResult = IntegrityResult & PathValidation & RevisionAnalysis & RevocationResult & {
-  trustStore: TrustStoreStatus;
+export type SignatureFailure =
+  | "integrity-failed" | "certificate-untrusted" | "certificate-revoked" | "modification-prohibited";
+
+export type UnresolvedCheck =
+  | "extraction-unsupported" | "integrity-unsupported" | "integrity-indeterminate"
+  | "trust-indeterminate" | "coverage-partial" | "coverage-indeterminate"
+  | "permission-indeterminate" | "revocation-unknown"
+  | `timestamp-${TimestampResult["timestamp"]}`;
+
+export type SignatureDecision = {
   validity: "invalid" | "indeterminate";
+  failures: SignatureFailure[];
+  unresolved: UnresolvedCheck[];
+};
+
+export type DocumentDecision = {
+  validity: SignatureDecision["validity"];
+  /** Zero-based positions in signatures. A signature may appear in both lists. */
+  invalidSignatureIndices: number[];
+  unresolvedSignatureIndices: number[];
+};
+
+export type SignatureResult = IntegrityResult & PathValidation & RevisionAnalysis & RevocationResult & SignatureDecision & {
+  trustStore: TrustStoreStatus;
   extraction: "unsupported" | "extracted";
   details?: {
     byteRange: [0, number, number, number];
@@ -128,6 +149,6 @@ export type SignatureResult = IntegrityResult & PathValidation & RevisionAnalysi
 };
 
 export type VerificationResult =
-  | { status: "inspected"; signatures: SignatureResult[] }
+  | { status: "inspected"; document: DocumentDecision; signatures: SignatureResult[] }
   | { status: "password-required" | "incorrect-password" | "open-failed"
       | "none-detected" | "discovery-failed" | "limit-exceeded" };
