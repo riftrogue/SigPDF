@@ -45,6 +45,49 @@ In Node, PDF.js 6.5.438 returned the expected ranges from `getSignatures()` for 
 
 The prototype limits input to 10 MiB in the page and engine, candidate count to 32 after discovery and each decoded slot to 128 KiB. These limits do not bound parser memory or execution time. The original sample opened and yielded the expected signature ranges in a phone browser. The Android browser results are recorded in the [roadmap](ROADMAP.md). General document compatibility remains unconfirmed.
 
+### Initial revision analysis
+
+The engine compares each extracted range endpoint with the original file length. It checks for a PDF header and a bounded `startxref` and `%%EOF` suffix at that endpoint, following [PDF 2.0 signature byte ranges](https://pdf-issues.pdfa.org/32000-2-2020/clause12.html#H12.8.1). PDF.js supplies a count of later cross-reference sections when available. Its signature ordering does not determine revision identity.
+
+- `current-file` requires a plausible footer at the end of the file and zero later updates reported by the parser.
+- `earlier-revision` requires a plausible signed footer, positive later update count and a final footer pointing into appended bytes.
+- `partial` reports an uncovered suffix without confirmed incremental update evidence, including whitespace.
+- `indeterminate` covers unsupported extraction, uncertain boundaries and missing evidence for current-file coverage.
+
+These are structural observations on declared byte ranges. Footer checks are heuristic and cannot establish signature dictionary binding, validate the entire xref history or describe object changes. The engine does not infer permitted edits from an intact earlier signature. No coverage result can cause overall validity to pass.
+
+### Modification permission prototype
+
+PDF.js supplies update counts but does not expose the signed transform dictionaries through its public signature API. After integrity passes, a bounded reader checks a small subset of [DocMDP and FieldMDP](https://pdf-issues.pdfa.org/32000-2-2020/clause12.html#H12.8.2) across up to eight incremental updates totaling at most 1 MiB. It reads the original catalog, signature field and signature dictionary at the excluded contents span. The original byte range and subfilter must agree with discovery. Each update must link to the previous cross-reference table in file order. The latest catalog cannot loosen the signed restrictions.
+
+The reader supports one initial signed revision, classic zero-generation objects, nested page trees and flat AcroForm fields. It skips stream payloads by direct length and compares their encoded bytes without decompression. Object streams, cross-reference streams and indirect stream lengths are unsupported. Each section is limited to 512 KiB, 512 dictionary objects, 8192 parsed values and 12 levels of nesting. The reader requires exact xref offsets and rejects duplicate keys. It supports only a restricted syntax including unescaped printable ASCII strings. This is a conservative prototype for synthetic cases.
+
+The optional `changes` list reports object references, one-based update numbers and categories relative to the signed page tree. It records each supported transition even when a subsequent edit restores an earlier object. Categories describe structural differences and cannot establish visual changes. Missing results indicate unavailable comparison evidence.
+
+- For encrypted files, the encryption reference and original file identifier must remain stable. The reader can detect direct numeric page changes and replaced content references under signed DocMDP rules. It never grants permission from encrypted updates. Ciphertext differences alone cannot prove a change to the plaintext.
+- A simple unencrypted text value fill can be permitted under DocMDP levels 2 or 3 when every edit is recognized. Level 1 prohibits that fill. FieldMDP All, Include and Exclude locks can prohibit an otherwise allowed fill.
+- Selected direct page changes such as rotation and page box changes are prohibited under recognized certification rules. Prohibited edits make overall validity invalid even when the earlier signed bytes and certificate path pass.
+- Unsupported histories and unclassified changes remain indeterminate. Encrypted field analysis, decoded stream and appearance comparisons, nested fields, general annotation rules, later signing permissions and DSS or timestamp exceptions are pending. Permission applies only to the selected signature and never establishes overall validity.
+
+### Offline revocation prototype
+
+For the document signer path, the engine reads at most eight entries from the detached CMS SignedData revocation set. It uses no network, supplied URLs or external responders. It checks evidence against the current device clock only after the path passes independent trust checks. The root is excluded. Certificate index zero identifies the signer.
+
+- [RFC 5940](https://www.rfc-editor.org/rfc/rfc5940.html#section-3) OCSP responses must contain one [RFC 6960](https://www.rfc-editor.org/rfc/rfc6960.html#section-3.2) basic response signed by the issuer and identified by name. The CertID must match the serial, issuer name and public key using a supported SHA-2 digest. The engine checks production time and rejects extensions in this profile.
+- [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280.html#section-5) direct complete v2 CRLs must have a CRL number and authority key identifier matching the issuer's subject key identifier. Other CRL extensions, entry extensions, delta and indirect lists are unsupported.
+- Both require an issuer signature and appropriate key usage when present. The engine requires a current update interval with an explicit next update. As local policy, the last update must be at most seven days old. Missing deadlines are treated as stale. A good observation must postdate or coincide with the certificate's validity start.
+- A fresh verified revocation overrides good observations and makes overall validity invalid. A good aggregate requires fresh affirmative coverage for every non-root certificate. Otherwise revocation stays unknown. Per-entry checks identify missing matches, stale responses and signature failures. A good result cannot establish overall validity or prove that a newer response does not exist.
+
+PDF DSS and Adobe revocation attributes, delegated responders, SHA-1 CertIDs, timestamp authority revocation and historical validation remain unsupported. The CMS parser must first be able to decode the outer container. Malformed outer structures can prevent inspection.
+
+### Signature timestamp prototype
+
+The engine checks one [RFC 3161 signature timestamp](https://www.rfc-editor.org/rfc/rfc3161.html#appendix-A) in CMS unsigned attributes. PKI.js verifies the token imprint against the outer signature value and verifies the token signature. The engine checks the signed content type, digest profile and [SigningCertificateV2](https://www.rfc-editor.org/rfc/rfc5816.html) binding using one [default SHA-256 ESSCertIDv2](https://www.rfc-editor.org/rfc/rfc5035.html#section-4) without issuerSerial or policies.
+
+Only primitive encapsulated content and the five mandatory TSTInfo fields with whole-second UTC time are supported. Future claims are withheld against the device clock. Multiple tokens, optional TSTInfo fields, legacy certificate bindings and standalone PDF document timestamps are outside this profile.
+
+The TSA leaf must have a critical extended key usage restricted to time stamping. The engine evaluates its path at the claimed instant with separately configured timestamp roots. It never automatically reuses document roots. The token policy OID is reported without policy approval. Even a trusted path leaves the timestamp indeterminate pending policy and revocation checks. The claimed instant never changes document signer path evaluation or establishes overall validity.
+
 ### CMS integrity prototype
 
 ASN1.js decodes one CMS object with zero padding. PKI.js uses Web Crypto to check the concatenated original spans. The supported profile is detached adbe.pkcs7.detached with one supported signer and a unique embedded certificate matching issuer and serial. Embedded payloads are rejected to prevent substitution of the signed PDF bytes. Tests cover direct signatures and CMS signed attributes. The engine returns the signer certificate and treats its name as untrusted.

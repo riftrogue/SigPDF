@@ -1,54 +1,24 @@
 import { digest as getDigest, signatureAlgorithm } from "../crypto/algorithms.ts";
-import type { LocalAnchor } from "../trust/store.ts";
-import { Constructed, Sequence, fromBER, ObjectIdentifier, OctetString } from "asn1js";
+import type { LocalAnchor, LoadedStore } from "../trust/store.ts";
+import { fromBER } from "asn1js";
 import {
-  Certificate, ContentInfo, IssuerAndSerialNumber, SignedData, SignedDataVerifyError,
-  type SignerInfo,
+  ContentInfo, IssuerAndSerialNumber, SignedData, SignedDataVerifyError,
 } from "pkijs";
-import { buildChain, type EmbeddedCertificate } from "../certificates/chain.ts";
+import { buildChain } from "../certificates/chain.ts";
 import { inspectCertificate } from "../certificates/inspect.ts";
 import type { Candidate } from "../pdf/signatures.ts";
 import type { IntegrityResult } from "../types.ts";
 
-const dataOid = "1.2.840.113549.1.7.1";
-
-function supportedAttributes(signer: SignerInfo, digestSize: number): boolean {
-  if (!signer.signedAttrs) return true;
-  const attributes = signer.signedAttrs.attributes;
-  function single(oid: string): unknown {
-    const matches = attributes.filter(a => a.type === oid);
-    if (matches.length === 1 && matches[0]?.values.length === 1) return matches[0].values[0];
-    return undefined;
-  }
-  const type = single("1.2.840.113549.1.9.3");
-  const digest = single("1.2.840.113549.1.9.4");
-  return type instanceof ObjectIdentifier && type.valueBlock.toString() === dataOid &&
-    digest instanceof OctetString && !digest.idBlock.isConstructed &&
-    digest.valueBlock.valueHexView.byteLength === digestSize;
-}
-
-// PKI.js preserves CertificateSet order. Retain the original encoded bytes for fingerprints.
-function embeddedCertificates(info: ContentInfo, cms: SignedData): EmbeddedCertificate[] {
-  const set = info.content instanceof Sequence ? info.content.valueBlock.value[3] : undefined;
-  if (!(set instanceof Constructed) || set.idBlock.tagClass !== 3 || set.idBlock.tagNumber !== 0) {
-    return [];
-  }
-  const entries: EmbeddedCertificate[] = [];
-  for (const [index, cert] of (cms.certificates ?? []).entries()) {
-    const node = set.valueBlock.value[index];
-    if (cert instanceof Certificate && node instanceof Sequence) {
-      entries.push({ cert, bytes: node.valueBeforeDecodeView });
-    }
-  }
-  return entries;
-}
+import { dataOid, embeddedCertificates, supportedAttributes } from "./profile.ts";
+import { inspectTimestamp } from "../timestamps/signature.ts";
 
 /** Check signed spans and assemble an embedded candidate path without deciding trust. */
 export async function verifyIntegrity(
   bytes: Uint8Array, item: Candidate, anchors: readonly LocalAnchor[] = [],
-): Promise<IntegrityResult> {
+  timestampStore?: LoadedStore, now = new Date(),
+): Promise<IntegrityResult & { evidence?: NonNullable<SignedData["crls"]> }> {
   const unknown: IntegrityResult = {
-    integrity: "indeterminate", chain: { status: "not-built", certificates: [] },
+    timestamp: "unchecked", integrity: "indeterminate", chain: { status: "not-built", certificates: [] },
   };
   const unsupported = { ...unknown, integrity: "unsupported" } as const;
   if (item.status !== "extracted" || item.subFilter !== "adbe.pkcs7.detached") return unsupported;
@@ -94,7 +64,7 @@ export async function verifyIntegrity(
       if (error instanceof SignedDataVerifyError && error.code === 15) result.integrity = "failed";
     }
     result.chain = await buildChain(leaf, result.signer, embedded, anchors);
-    return result;
+    return { ...result, ...(cms.crls && { evidence: cms.crls }), ...await inspectTimestamp(signer, timestampStore, now) };
   } catch {
     return unknown;
   }

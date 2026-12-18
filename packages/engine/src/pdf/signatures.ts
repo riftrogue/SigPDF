@@ -4,6 +4,7 @@ export type Candidate = {
   status: "extracted";
   byteRange: [0, number, number, number];
   subFilter: string | null;
+  laterUpdates: number | null;
   /** Raw /Contents, including any reserved padding. */
   contents: Uint8Array;
 } | { status: "unsupported" };
@@ -36,8 +37,10 @@ function extract(bytes: Uint8Array, metadata: object): Candidate {
     if (high < 0 || low < 0) return unsupported;
     contents[i] = high * 16 + low;
   }
+  const count = "modificationsAfterSignature" in metadata ? metadata.modificationsAfterSignature : null;
   return {
     status: "extracted",
+    laterUpdates: typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : null,
     byteRange: [0, start, end, length],
     subFilter: "subFilter" in metadata && typeof metadata.subFilter === "string"
       ? metadata.subFilter : null,

@@ -6,10 +6,11 @@ import type { LoadedStore } from "./store.ts";
 const basicConstraints = "2.5.29.19";
 const keyUsage = "2.5.29.15";
 const extendedKeyUsage = "2.5.29.37";
+const timeStamping = "1.3.6.1.5.5.7.3.8";
 const documentSigning = "1.3.6.1.5.5.7.3.36";
 const unsupportedConstraints = new Set(["2.5.29.30", "2.5.29.33", "2.5.29.36", "2.5.29.54"]);
 
-function checkExtensions(cert: Certificate, index: number, subordinateCAs: number, issues: TrustIssue[]) {
+function checkExtensions(cert: Certificate, index: number, subordinateCAs: number, issues: TrustIssue[], purpose: string) {
   const seen = new Set<string>();
   let ca = false;
   for (const ext of cert.extensions ?? []) {
@@ -52,17 +53,23 @@ function checkExtensions(cert: Certificate, index: number, subordinateCAs: numbe
       if (index === 0 ? !(flags & 0xc0) || issuesCertificates : !issuesCertificates) report("key-usage");
     } else {
       const purposes = new ExtKeyUsage({ schema }).keyPurposes;
-      if (!purposes.includes(documentSigning) && !purposes.includes("2.5.29.37.0")) {
+      const allowed = index === 0 && purpose === timeStamping
+        ? ext.critical && purposes.length === 1 && purposes[0] === timeStamping
+        : purposes.includes(purpose) || purposes.includes("2.5.29.37.0");
+      if (!allowed) {
         report("extended-key-usage");
       }
     }
+  }
+  if (index === 0 && purpose === timeStamping && !seen.has(extendedKeyUsage)) {
+    issues.push({ code: "extended-key-usage", certificateIndex: index });
   }
   if (index === 0 && ca) issues.push({ code: "signer-is-ca", certificateIndex: index });
   if (index > 0 && !ca) issues.push({ code: "issuer-not-ca", certificateIndex: index });
 }
 
-/** Apply current-time policy to the exact path whose links buildChain verified. */
-export function validatePath(chain: CertificateChain, store: LoadedStore, now: Date): PathValidation {
+/** Apply policy at the supplied instant to the exact path whose links buildChain verified. */
+export function validatePath(chain: CertificateChain, store: LoadedStore, now: Date, role: "document" | "timestamp" = "document"): PathValidation {
   const issues: TrustIssue[] = [];
   const last = chain.certificates.length - 1;
   if (store.info.status !== "loaded") {
@@ -95,7 +102,7 @@ export function validatePath(chain: CertificateChain, store: LoadedStore, now: D
       } else if (now.getTime() > end) {
         issues.push({ code: "expired", certificateIndex: index });
       }
-      checkExtensions(cert, index, subordinateCAs, issues);
+      checkExtensions(cert, index, subordinateCAs, issues, role === "timestamp" ? timeStamping : documentSigning);
       // Path length excludes the target and self-issued intermediates.
       if (index > 0 && !cert.issuer.isEqual(cert.subject.valueBeforeDecode)) subordinateCAs++;
     } catch {

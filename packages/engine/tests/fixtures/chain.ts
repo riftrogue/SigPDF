@@ -48,10 +48,11 @@ export async function issue(
 
 // Re-sign the existing synthetic PDF in its reserved slot without changing any offsets.
 export async function signedSample(
-  leaf: Certificate, key: CryptoKeyPair, certificates: Certificate[], attributes = false,
+  leaf: Certificate, key: CryptoKeyPair, certificates: Certificate[], attributes = false, input?: Uint8Array,
+  afterSign?: (signer: SignerInfo, cms: SignedData) => Promise<void>,
 ) {
-  const pdf = Buffer.from(readFileSync(new URL("./signed.txt", import.meta.url), "ascii"), "base64");
-  const start = pdf.indexOf("<", pdf.indexOf("/Contents"));
+  const pdf = input ? Buffer.from(input) : Buffer.from(readFileSync(new URL("./signed.txt", import.meta.url), "ascii"), "base64");
+  const start = pdf.indexOf("<", pdf.lastIndexOf("/Contents"));
   const end = pdf.indexOf(">", start) + 1;
   if (start < 0 || end <= start) throw new Error("Missing synthetic signature slot");
   const signed = new Uint8Array(Buffer.concat([pdf.subarray(0, start), pdf.subarray(end)]));
@@ -75,6 +76,7 @@ export async function signedSample(
     });
   }
   await cms.sign(key.privateKey, 0, hashFor(key), signed.buffer);
+  await afterSign?.(cms.signerInfos[0]!, cms);
   const info = new ContentInfo({ contentType: "1.2.840.113549.1.7.2", content: cms.toSchema() });
   const hex = Buffer.from(info.toSchema().toBER(false)).toString("hex");
   const size = end - start - 2;

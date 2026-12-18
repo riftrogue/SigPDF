@@ -1,3 +1,6 @@
+import { checkRevocation } from "./revocation/check.ts";
+import { checkPermissions } from "./pdf/permissions.ts";
+import { analyzeRevision } from "./pdf/revisions.ts";
 import { validatePath } from "./trust/validate.ts";
 import { loadTrustStore } from "./trust/store.ts";
 import { verifyIntegrity } from "./cms/integrity.ts";
@@ -7,7 +10,7 @@ import type { SignatureResult, VerificationResult, VerifyOptions } from "./types
 
 export type {
   CertificateChain, CertificateDetails, NameAttribute, PathValidation, SignerCertificate, TrustIssue,
-  SignatureAlgorithm, SignatureResult, TrustStore, TrustStoreStatus, VerificationResult, VerifyOptions,
+  RevocationCheck, RevocationResult, RevisionAnalysis, RevisionChange, TimestampResult, SignatureAlgorithm, SignatureResult, TrustStore, TrustStoreStatus, VerificationResult, VerifyOptions,
 } from "./types.ts";
 export const maxPdfBytes = 10 * 1024 * 1024;
 
@@ -24,6 +27,7 @@ export async function verifyPdf(
     const now = new Date();
     const bytes = new Uint8Array(input);
     const store = loadTrustStore(options.trustStore);
+    const timestampStore = loadTrustStore(options.timestampTrustStore ?? null);
     const opened = await openPdf(bytes, options.password);
     if (opened.status !== "opened") return opened;
     failure = "discovery-failed";
@@ -34,17 +38,20 @@ export async function verifyPdf(
       const signatures: SignatureResult[] = [];
       // Verify sequentially to avoid allocating a full signed buffer per signer at once.
       for (const item of found.signatures) {
-        const check = await verifyIntegrity(bytes, item, local.anchors);
+        const { evidence, ...check } = await verifyIntegrity(bytes, item, local.anchors, await timestampStore, now);
         const path = validatePath(check.chain, local, now);
+        const status = await checkRevocation(evidence, check.chain, path.trust, now);
+        const revision = analyzeRevision(bytes, item);
+        if (check.integrity === "passed") checkPermissions(bytes, item, revision);
         const result: SignatureResult = {
           ...check,
           ...path,
-          revocation: "unknown",
-          timestamp: "unchecked",
+          ...status,
           trustStore: { ...local.info },
           extraction: item.status,
-          validity: check.integrity === "failed" || path.trust === "untrusted" ? "invalid" : "indeterminate",
-          modifications: "unchecked",
+          validity: status.revocation === "revoked" || check.integrity === "failed" || path.trust === "untrusted" ||
+            revision.modificationPermission === "prohibited" ? "invalid" : "indeterminate",
+          ...revision,
         };
         if (item.status === "extracted") {
           const [, , offset, length] = item.byteRange;

@@ -33,13 +33,19 @@ if (result.status === "inspected") {
 
 Pass a `Uint8Array` up to 10 MiB. Omit the options for unencrypted input. In a Vite browser entry, import `"@sigpdf/engine/vite"` once to configure the bundled PDF worker. The private package exports TypeScript source.
 
-An inspection can return `password-required`, `incorrect-password`, `open-failed`, `discovery-failed`, `limit-exceeded` or `none-detected`. None establishes that the PDF is unsigned. Failed integrity or an untrusted path makes overall validity invalid under the current policy. Otherwise validity remains indeterminate.
+An inspection can return `password-required`, `incorrect-password`, `open-failed`, `discovery-failed`, `limit-exceeded` or `none-detected`. None establishes that the PDF is unsigned. Failed integrity, an untrusted path or a prohibited modification makes overall validity invalid under the current policy. Otherwise validity remains indeterminate.
 
 `signature.algorithm` identifies the supported CMS scheme and hash. The engine handles detached RSA PKCS#1 v1.5, RSA-PSS and ECDSA signatures with SHA-256, SHA-384 and SHA-512. See the [algorithm limits](ARCHITECTURE.md#signature-algorithms) for supported keys and parameters.
 
 For supported signatures, `signature.signer` exposes the original certificate bytes, subject, issuer, serial number, UTC validity dates, RSA or EC key details and SHA-256 fingerprint. Treat all names as untrusted. The fingerprint identifies the certificate even when signed-byte integrity fails.
 
 `signature.chain.certificates` contains the signer followed by each issuer the engine could link from the document and the configured store. `signature.chain.status` explains where the search stopped. A self-signed endpoint outside the loaded store is untrusted. A missing issuer can mean the document omitted the root. See [chain building limits](ARCHITECTURE.md#embedded-certificate-chain-building).
+
+[Offline revocation checks](ARCHITECTURE.md#offline-revocation-prototype) use supported OCSP responses and CRLs embedded in CMS. `revocationChecks` reports each observation and `revocationReason` explains the aggregate. Missing evidence stays unknown. A good result covers the checked path only and cannot establish overall validity.
+
+For [supported signature timestamps](ARCHITECTURE.md#signature-timestamp-prototype), pass a separate `timestampTrustStore` to evaluate the timestamp authority. The default has no timestamp roots. `timestampEvidence` reports a bound token's claimed time and authority path. Signing time remains unconfirmed pending policy and revocation checks.
+
+Each signature reports `coverage`, `modifications`, `laterUpdates` and `modificationPermission`. Coverage describes declared ranges. A passing integrity check can coexist with later edits, including a replacement page. A limited [permission check](ARCHITECTURE.md#modification-permission-prototype) compares simple text fills and selected page edits with signed restrictions. When available, `changes` lists object edits by update. Selected page edits can violate signed restrictions even in encrypted files. Encrypted form fills remain unresolved. See [revision limits](ARCHITECTURE.md#initial-revision-analysis).
 
 ## Offline trust store
 

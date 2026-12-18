@@ -41,7 +41,19 @@ export type SignatureAlgorithm = {
   hash: "SHA-256" | "SHA-384" | "SHA-512";
 };
 
-export type IntegrityResult = {
+export type TimestampResult = {
+  timestamp: "unchecked" | "absent" | "unsupported" | "failed" | "indeterminate";
+  /** Only exposed after signature binding, token signature and certificate hash checks. */
+  timestampEvidence?: {
+    tokenIntegrity: "passed";
+    claimedTime: string;
+    policyOid: string;
+    authorityPath: PathValidation;
+    revocation: "unknown";
+  };
+};
+
+export type IntegrityResult = TimestampResult & {
   algorithm?: SignatureAlgorithm;
   chain: CertificateChain;
   integrity: "passed" | "failed" | "unsupported" | "indeterminate";
@@ -50,6 +62,8 @@ export type IntegrityResult = {
 
 export type VerifyOptions = {
   password?: string;
+  /** Explicit TSA anchors only. Disabled by default. */
+  timestampTrustStore?: TrustStore;
   /** Omit for the bundled store, pass null for embedded certificates only. */
   trustStore?: TrustStore | null;
 };
@@ -70,12 +84,40 @@ export type PathValidation = {
   trustIssues: TrustIssue[];
 };
 
-export type SignatureResult = IntegrityResult & PathValidation & {
-  revocation: "unknown";
-  timestamp: "unchecked";
+export type RevisionChange = {
+  update: number;
+  objectRef: string;
+  kind: "page-geometry" | "page-content" | "field-value" | "stream" | "other";
+};
+
+/** Coverage describes declared byte spans, independently of cryptographic integrity. */
+export type RevisionAnalysis = {
+  coverage: "current-file" | "earlier-revision" | "partial" | "indeterminate";
+  modifications: "no-later-bytes" | "incremental-update" | "trailing-data" | "indeterminate";
+  modificationPermission: "not-applicable" | "indeterminate" | "permitted" | "prohibited";
+  changes?: RevisionChange[];
+  policy?: {
+    docMDP?: 1 | 2 | 3;
+    fieldMDP?: { action: "All" | "Include" | "Exclude"; fields: string[] };
+  };
+  laterUpdates: number | null;
+};
+
+export type RevocationCheck = {
+  certificateIndex: number;
+  source: "ocsp" | "crl" | "other";
+  status: "good" | "revoked" | "unknown" | "stale" | "unsupported" | "unverified" | "unrelated";
+};
+
+export type RevocationResult = {
+  revocation: "unknown" | "good" | "revoked";
+  revocationReason: "missing" | "path-unresolved" | "limit-exceeded" | "incomplete" | "checked";
+  revocationChecks: RevocationCheck[];
+};
+
+export type SignatureResult = IntegrityResult & PathValidation & RevisionAnalysis & RevocationResult & {
   trustStore: TrustStoreStatus;
   validity: "invalid" | "indeterminate";
-  modifications: "unchecked";
   extraction: "unsupported" | "extracted";
   details?: {
     byteRange: [0, number, number, number];

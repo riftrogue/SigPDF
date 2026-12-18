@@ -57,7 +57,7 @@ test("finds an exact anchor with or without the embedded root, offline", async (
       expect(result).toMatchObject({
         trustStore: { status: "loaded", version: "test" },
         integrity: "passed", trust: "trusted", validity: "indeterminate",
-        trustIssues: [], revocation: "unknown", timestamp: "unchecked",
+        trustIssues: [], revocation: "unknown", timestamp: "absent",
         chain: { status: "anchor-found", anchor: { id: anchor.id, fingerprintSha256: anchor.fingerprintSha256 } },
       });
       expect(result.chain.certificates.map(c => c.commonName)).toEqual(["Signer", "Intermediate", "Root"]);

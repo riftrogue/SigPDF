@@ -13,7 +13,7 @@ test.each([
   expect(result).toMatchObject({
     status: "inspected",
     signatures: [{
-      integrity, validity: "invalid", trust: "untrusted", modifications: "unchecked",
+      integrity, validity: "invalid", trust: "untrusted", modifications: "no-later-bytes", coverage: "current-file",
       trustIssues: [{ code: "untrusted-root", certificateIndex: 0 }],
       signer: { commonName: "sigPDF synthetic test" },
       details: { trailingBytes: 0, contentsLength: 4096 },

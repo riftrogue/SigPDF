@@ -1,5 +1,13 @@
 # SigPDF changelog
 
+## Unreleased
+
+- Check issuer-signed OCSP responses and full CRLs embedded in CMS offline. Report per-certificate observations and reject verified revocations independently of signed-byte integrity.
+- Check embedded RFC 3161 signature timestamp tokens and their authority paths for a limited profile. Report missing tokens as `absent` after successful inspection.
+- Report structural coverage, later updates and unexplained trailing data per signature. Replace the placeholder modification status with an observation and a separate permission result.
+- Evaluate signed DocMDP and FieldMDP rules for a limited set of unencrypted classic PDF updates. Reject detected prohibited edits independently of integrity and trust.
+- Compare up to eight classic updates, including nested page trees and direct-length streams. Report object changes in order and detect selected prohibited page edits in encrypted PDFs.
+
 ## 0.0.3 (development)
 
 - Support RSA PKCS#1 v1.5 with SHA-384 and SHA-512, RSA-PSS and ECDSA for detached CMS and certificate signatures. Report the CMS algorithm and EC curve.

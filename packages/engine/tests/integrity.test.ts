@@ -56,7 +56,7 @@ test("checks CMS signed attributes and detects a changed digest", async () => {
   const encoded = readFileSync(new URL("./fixtures/attributes.txt", import.meta.url), "ascii");
   const contents = new Uint8Array(Buffer.from(encoded, "base64"));
   const item = {
-    status: "extracted" as const,
+    status: "extracted" as const, laterUpdates: null,
     subFilter: "adbe.pkcs7.detached",
     byteRange: [0, 1, 2, data.length - 1] as [0, number, number, number],
     contents,
