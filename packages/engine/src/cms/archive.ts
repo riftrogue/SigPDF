@@ -7,7 +7,7 @@ type Span = { start: number; tag: number; body: number; end: number };
 
 // A bounded framing pass only. Unknown layouts go through the normal ASN1.js limits.
 // Never search arbitrary certificate, signature or attribute payloads for an OID.
-function locateArchive(bytes: Uint8Array) {
+export function framing(bytes: Uint8Array) {
   function span(start: number, limit: number): Span {
     const tag = bytes[start]!;
     let body = start + 2;
@@ -34,6 +34,11 @@ function locateArchive(bytes: Uint8Array) {
     }
     return result;
   }
+  return { span, children };
+}
+
+function locateArchive(bytes: Uint8Array) {
+  const { span, children } = framing(bytes);
   try {
     const content = children(span(0, bytes.length), 0x30, 2);
     const wrapper = children(content[1]!, 0xa0, 1);
@@ -41,33 +46,41 @@ function locateArchive(bytes: Uint8Array) {
     const signer = children(signedData[signedData.length - 1]!, 0x31, 1);
     const attrs = children(signer[0]!, 0x30, 7)[3]!;
     let archive: Span | undefined;
+    let archiveCrls: Uint8Array[] = [];
     for (const attr of children(attrs, 0xa0, 32)) {
       const [oid, values] = children(attr, 0x30, 2);
       if (oid?.tag !== 6 || oid.end - oid.body !== archiveOid.length ||
           !archiveOid.every((b, i) => bytes[oid.body + i] === b)) continue;
       if (archive) return;
       archive = children(values!, 0x31, 1)[0];
-      if (!archive || archive.end - archive.body < 16384) return;
-      // Only the CRL-only archive layout. Leave CRL semantics to future validation.
+      if (!archive) return;
+      // Only the CRL-only archive layout. Keep views of the original issuer-signed bytes.
       const [crls] = children(archive, 0x30, 1);
       const [list] = children(crls!, 0xa0, 1);
       const entries = children(list!, 0x30, 8);
       if (!entries.length) return;
+      archiveCrls = entries.map(entry => bytes.subarray(entry.start, entry.end));
       for (const entry of entries) {
         const [tbs, algorithm, signature] = children(entry, 0x30, 3);
         if (tbs?.tag !== 0x30 || algorithm?.tag !== 0x30 || signature?.tag !== 3) return;
       }
     }
-    if (archive) return { attrs, archive };
+    if (archive) return { attrs, archive, archiveCrls };
   } catch {
     return;
   }
 }
 
 export function decodeCms(bytes: Uint8Array) {
-  const layout = bytes.length >= 16384 ? locateArchive(bytes) : undefined;
+  const layout = locateArchive(bytes);
   const limits = { maxDepth: 32, maxNodes: 4096 };
   if (!layout) return { decoded: fromBER(bytes, limits) };
+
+  const attrs = bytes.subarray(layout.attrs.start, layout.attrs.end);
+  const archiveCrls = layout.archiveCrls;
+  if (layout.archive.end - layout.archive.body < 16384) {
+    return { decoded: fromBER(bytes, limits), attrs, archiveCrls };
+  }
 
   // Treat just the archive value as opaque in a private parsing copy. ASN1.js
   // retains views, so restore the tag before PKI.js reads signedAttrs.
@@ -75,7 +88,7 @@ export function decodeCms(bytes: Uint8Array) {
   copy[layout.archive.start] = 0x80;
   const decoded = fromBER(copy, { ...limits, copyInput: false });
   copy[layout.archive.start] = 0x30;
-  return { decoded, attrs: bytes.subarray(layout.attrs.start, layout.attrs.end) };
+  return { decoded, attrs, archiveCrls };
 }
 
 // RFC 5652 section 5.4 requires the SET OF tag instead of IMPLICIT [0].

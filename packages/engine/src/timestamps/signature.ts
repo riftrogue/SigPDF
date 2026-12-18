@@ -1,34 +1,28 @@
 import { fromDER, OctetString, Sequence } from "asn1js";
-import { CryptoEngine, getCrypto, ContentInfo, IssuerAndSerialNumber, SignedData, SignedDataVerifyError, TSTInfo, type SignerInfo } from "pkijs";
+import { ContentInfo, IssuerAndSerialNumber, SignedData, SignedDataVerifyError, TSTInfo, type SignerInfo } from "pkijs";
+import { checkBinding } from "../cms/binding.ts";
 import { buildChain } from "../certificates/chain.ts";
 import { inspectCertificate } from "../certificates/inspect.ts";
 import { embeddedCertificates, supportedAttributes } from "../cms/profile.ts";
 import { digest, signatureAlgorithm } from "../crypto/algorithms.ts";
 import { loadTrustStore, type LoadedStore } from "../trust/store.ts";
+import type { Dss } from "../pdf/dss.ts";
+import { checkRevocation } from "../revocation/check.ts";
 import { validatePath } from "../trust/validate.ts";
 import type { TimestampResult } from "../types.ts";
 
 const signatureTimestamp = "1.2.840.113549.1.9.16.2.14";
 const tstInfo = "1.2.840.113549.1.9.16.1.4";
-const signingCertificateV2 = "1.2.840.113549.1.9.16.2.47";
 
-// RFC 5035, one ESSCertIDv2 using the default SHA-256, no issuerSerial or policies.
-function certificateHash(signer: SignerInfo) {
-  const attrs = signer.signedAttrs?.attributes ?? [];
-  if (attrs.some(attr => attr.type === "1.2.840.113549.1.9.16.2.12")) return;
-  const matches = attrs.filter(attr => attr.type === signingCertificateV2);
-  if (matches.length !== 1 || matches[0]!.values.length !== 1) return;
-  let value = matches[0]!.values[0];
-  for (let i = 0; i < 3; i++) {
-    if (!(value instanceof Sequence) || value.valueBlock.value.length !== 1) return;
-    value = value.valueBlock.value[0];
-  }
-  if (value instanceof OctetString && !value.idBlock.isConstructed &&
-      value.valueBlock.valueHexView.length === 32) return value.valueBlock.valueHexView;
-}
+export type TimestampContext = {
+  store: LoadedStore;
+  policies: ReadonlySet<string>;
+  dss: Dss;
+  now: Date;
+};
 
 export async function inspectTimestamp(
-  signer: SignerInfo, store: LoadedStore | undefined, now: Date,
+  signer: SignerInfo, context?: TimestampContext,
 ): Promise<TimestampResult> {
   const unsupported = { timestamp: "unsupported" } as const;
   const failed = { timestamp: "failed" } as const;
@@ -60,8 +54,7 @@ export async function inspectTimestamp(
     const tsa = cms.signerInfos[0]!;
     const sid = tsa.sid;
     const hash = digest(tsa.digestAlgorithm);
-    const pin = certificateHash(tsa);
-    if (!(sid instanceof IssuerAndSerialNumber) || !hash || !pin ||
+    if (!(sid instanceof IssuerAndSerialNumber) || !hash ||
         !cms.digestAlgorithms.some(a => digest(a) === hash) ||
         !supportedAttributes(tsa, hash.size, tstInfo)) return unsupported;
     const embedded = embeddedCertificates(info, cms);
@@ -71,24 +64,36 @@ export async function inspectTimestamp(
     const leaf = matches[0]!;
     if (!signatureAlgorithm(tsa.signatureAlgorithm, leaf.cert.subjectPublicKeyInfo.algorithm,
         tsa.signature.valueBlock.valueHexView, tsa.digestAlgorithm)) return unsupported;
-    const engine = getCrypto(true);
-    if (!(engine instanceof CryptoEngine)) return unknown;
-    const fingerprint = new Uint8Array(await engine.digest("SHA-256", leaf.bytes.slice()));
-    if (!fingerprint.every((b, i) => pin[i] === b)) return failed;
+    const binding = await checkBinding(tsa, leaf);
+    if (binding === "mismatch") return failed;
+    if (binding === "indeterminate") return unknown;
+    if (binding !== "matched") return unsupported;
 
     // PKI.js verifies the TSTInfo imprint over data before checking the CMS signature.
     const data = signer.signature.valueBlock.valueHexView.slice().buffer;
     if (!await cms.verify({ signer: 0, data, checkChain: false })) return failed;
+    const now = context?.now ?? new Date();
     if (token.genTime > now) return unknown;
-    const local = store ?? await loadTrustStore(null);
+    const local = context?.store ?? await loadTrustStore(null);
     const details = await inspectCertificate(leaf.cert, leaf.bytes.slice());
     const chain = await buildChain(leaf, details, embedded, local.anchors);
     const authorityPath = validatePath(chain, local, token.genTime, "timestamp");
+    // A backdated token from a compromised TSA must not rely on historical status alone.
+    const currentAuthorityPath = validatePath(chain, local, now, "timestamp");
+    const dss = context?.dss ?? { status: "absent", entries: [] };
+    const then = await checkRevocation(cms.crls, dss, chain, authorityPath.trust, token.genTime);
+    const current = await checkRevocation(cms.crls, dss, chain, currentAuthorityPath.trust, now);
+    const policyAccepted = context?.policies.has(token.policy) ?? false;
+    const rejected = authorityPath.trust === "untrusted" ||
+      then.revocation === "revoked" || current.revocation === "revoked";
+    const trusted = policyAccepted && authorityPath.trust === "trusted" &&
+      currentAuthorityPath.trust === "trusted" && then.revocation === "good" && current.revocation === "good";
     return {
-      timestamp: authorityPath.trust === "untrusted" ? "failed" : "indeterminate",
+      timestamp: rejected ? "failed" : trusted ? "trusted" : "indeterminate",
       timestampEvidence: {
         claimedTime: token.genTime.toISOString(), policyOid: token.policy,
-        tokenIntegrity: "passed", authorityPath, revocation: "unknown",
+        tokenIntegrity: "passed", policyAccepted, authorityPath, revocation: then.revocation,
+        currentAuthorityPath, currentRevocation: current.revocation,
       },
     };
   } catch (error) {

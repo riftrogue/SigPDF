@@ -24,6 +24,7 @@ function allows(issuer: Certificate, mask: number) {
 
 export async function checkCrl(
   crl: CertificateRevocationList, subject: Certificate, issuer: Certificate, now: Date,
+  scan?: () => Status,
 ): Promise<Status> {
   if (!crl.issuer.isEqual(issuer.subject.valueBeforeDecode)) return "unrelated";
   const extensions = crl.crlExtensions?.extensions ?? [];
@@ -49,6 +50,7 @@ export async function checkCrl(
       !await crl.verify({ issuerCertificate: issuer })) return "unverified";
   const start = crl.thisUpdate.value;
   if (!current(start, crl.nextUpdate?.value, now, issuer)) return "stale";
+  if (scan) return scan();
   const entries = crl.revokedCertificates?.filter(e => e.userCertificate.isEqual(subject.serialNumber)) ?? [];
   if (entries.length > 1) return "unsupported";
   if (entries.length) return entries[0]!.revocationDate.value <= start ? "revoked" : "unknown";

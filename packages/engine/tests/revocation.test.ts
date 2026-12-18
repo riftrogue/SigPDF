@@ -1,8 +1,8 @@
 import { X509Certificate } from "node:crypto";
 import { expect, test } from "vitest";
-import { BitString, Constructed, Enumerated, GeneralizedTime, Integer, OctetString, Primitive } from "asn1js";
+import { BitString, Constructed, Enumerated, GeneralizedTime, Integer, OctetString, Primitive, Sequence } from "asn1js";
 import {
-  AuthorityKeyIdentifier, BasicOCSPResponse, CertificateRevocationList, CertID, Extension,
+  Attribute, AuthorityKeyIdentifier, BasicOCSPResponse, CertificateRevocationList, CertID, Extension,
   Extensions, ExtKeyUsage, OCSPResponse, OtherRevocationInfoFormat, ResponseBytes, ResponseData,
   RevokedCertificate, SingleResponse, Time, type Certificate,
 } from "pkijs";
@@ -86,6 +86,17 @@ async function inspect(source: string, mode: string, dss = false) {
   const pdf = dss ? await withDss(leaf, key, source, mode, root, rootKey) :
     await signedSample(leaf, key, nested ? [leaf, issuer] : [leaf], true, undefined, async (_, cms) => {
       if (mode === "missing") return;
+      if (source === "adobe") {
+        const crl = await evidence("crl", mode, issuer, leaf, issuerKey);
+        const archive = new Sequence({ value: [new Constructed({
+          idBlock: { tagClass: 3, tagNumber: 0 }, value: [new Sequence({ value: [crl.toSchema()] })],
+        })] });
+        cms.signerInfos[0]!.signedAttrs!.attributes.push(new Attribute({
+          type: "1.2.840.113583.1.1.8", values: [archive],
+        }));
+        await cms.sign(key.privateKey, 0, "SHA-256");
+        return;
+      }
       cms.crls = [await evidence(source, mode, issuer, leaf, issuerKey)];
       if (mode === "conflict") cms.crls.push(await evidence("crl", "revoked", issuer, leaf, issuerKey));
       if (mode === "complete") cms.crls.push(await evidence("crl", "good", root, issuer, rootKey));
@@ -212,5 +223,16 @@ test("an authenticated DSS revocation overrides a good CMS response", async () =
       { origin: "cms", source: "ocsp", status: "good" },
       { origin: "dss", source: "crl", status: "revoked" },
     ],
+  });
+});
+
+test.each([
+  ["good", "good", "good"], ["revoked", "revoked", "revoked"],
+  ["expired", "stale", "unknown"], ["forged", "unverified", "unknown"],
+])("Adobe archive %s requires independent issuer evidence", async (mode, status, revocation) => {
+  expect(await inspect("adobe", mode)).toMatchObject({
+    integrity: "passed", trust: "trusted", adobeRevocation: "evaluated", revocation,
+    validity: revocation === "revoked" ? "invalid" : "indeterminate",
+    revocationChecks: [{ origin: "adobe", source: "crl", status }],
   });
 });

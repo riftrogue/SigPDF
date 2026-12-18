@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Verify CMS signatures containing large Adobe CRL archives without expanding the individual entries. Report archive revocation evidence as unchecked.
+- Support a limited `ETSI.CAdES.detached` profile with signed SHA-2 certificate references and optional issuer and serial checks. Report certificate mismatches separately.
+- Report signer path and revocation checks at trusted RFC 3161 token times alongside current checks. Require explicit timestamp policies and authority trust and revocation checks at both instants.
+- Check signed Adobe CRL archives offline. Verify issuer signatures over the original bytes and scan current lists one entry at a time.
 - Recognize selected CCA subscriber document-signing purposes on paths to the pinned CCA India 2022 root. Record public Gazette compatibility results.
 - Accept signature slots up to 256 KiB with a 4 MiB combined limit. Report CMS node and nesting limits separately from cryptographic failures.
 - Read global OCSP and CRL streams from supported PDF security stores and verify directly authorized delegated OCSP responders offline. Report each observation’s origin.

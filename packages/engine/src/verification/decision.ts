@@ -1,7 +1,7 @@
 import type { DocumentDecision, SignatureDecision, SignatureResult } from "../types.ts";
 
 type Observations = Pick<SignatureResult,
-  "extraction" | "integrity" | "trust" | "coverage" | "modificationPermission" | "revocation" | "timestamp"
+  "extraction" | "integrity" | "certificateBinding" | "trust" | "coverage" | "modificationPermission" | "revocation" | "timestamp"
 >;
 
 /** Keep independent findings even after a conclusive failure. */
@@ -10,7 +10,8 @@ export function decideSignature(check: Observations): SignatureDecision {
   const unresolved: SignatureDecision["unresolved"] = [];
 
   if (check.extraction === "unsupported") unresolved.push("extraction-unsupported");
-  if (check.integrity === "failed") failures.push("integrity-failed");
+  if (check.certificateBinding === "mismatch") failures.push("certificate-binding-mismatch");
+  else if (check.integrity === "failed") failures.push("integrity-failed");
   else if (check.extraction === "extracted" && check.integrity !== "passed") unresolved.push(`integrity-${check.integrity}`);
 
   if (check.trust === "untrusted") failures.push("certificate-untrusted");
@@ -27,8 +28,8 @@ export function decideSignature(check: Observations): SignatureDecision {
   }
 
   // An unsigned timestamp attribute cannot invalidate the outer signature.
-  // No supported timestamp outcome establishes trusted signing time yet.
-  unresolved.push(`timestamp-${check.timestamp}`);
+  // A trusted token sets an upper bound on signature creation.
+  unresolved.push(check.timestamp === "trusted" ? "exact-signing-time-unknown" : `timestamp-${check.timestamp}`);
   return { validity: failures.length ? "invalid" : "indeterminate", failures, unresolved };
 }
 

@@ -1,8 +1,9 @@
-import { Constructed, fromBER, Integer, Sequence } from "asn1js";
-import { Attribute, CertificateRevocationList, ContentInfo, RevokedCertificate, SignedData, Time } from "pkijs";
+import { Constructed, fromBER, Integer, OctetString, Sequence } from "asn1js";
+import { Attribute, AuthorityKeyIdentifier, CertificateRevocationList, ContentInfo, Extension, Extensions, RevokedCertificate, SignedData, Time, Certificate } from "pkijs";
 import { beforeAll, expect, test } from "vitest";
 import { adobeArchive, decodeCms, exactAttributes } from "../src/cms/archive";
 import { verifyIntegrity } from "../src/cms/integrity";
+import { readArchiveCrl } from "../src/revocation/archive";
 import { checkRevocation } from "../src/revocation/check";
 import { ecKeys, issue, signedSample } from "./fixtures/chain";
 
@@ -13,14 +14,30 @@ const range: [0, number, number, number] = [0, prefix.length, prefix.length + ga
 let bytes: Buffer;
 let contents: Buffer;
 let serial: number;
+let root: Certificate;
+let leaf: Certificate;
+let listed: Certificate;
+const inspectionTime = new Date("2026-01-02T00:00:00Z");
 
 beforeAll(async () => {
   const key = await ecKeys();
   const issuer = await ecKeys();
   const cert = await issue(1, "Synthetic", key, "Issuer", issuer, false);
+  leaf = cert;
+  listed = await issue(11599, "Last", key, "Issuer", issuer, false);
+  root = await issue(2, "Issuer", issuer, "Issuer", issuer);
+  const keyIdentifier = new OctetString({ valueHex: new Uint8Array(20).fill(3) });
+  root.extensions!.push(new Extension({ extnID: "2.5.29.14", extnValue: keyIdentifier.toBER(false) }));
+  await root.sign(issuer.privateKey, "SHA-256");
+  root = new Certificate({ schema: fromBER(root.toSchema().toBER(false)).result });
   const now = new Time({ value: new Date("2026-01-01T00:00:00Z") });
   const crl = new CertificateRevocationList({
     version: 1, issuer: cert.issuer, thisUpdate: now,
+    nextUpdate: new Time({ value: new Date("2026-01-04T00:00:00Z") }),
+    crlExtensions: new Extensions({ extensions: [
+      new Extension({ extnID: "2.5.29.20", extnValue: new Integer({ value: 7 }).toBER(false) }),
+      new Extension({ extnID: "2.5.29.35", extnValue: new AuthorityKeyIdentifier({ keyIdentifier }).toSchema().toBER(false) }),
+    ] }),
     revokedCertificates: Array.from({ length: 1600 }, (_, i) => new RevokedCertificate({
       userCertificate: new Integer({ value: 10000 + i }), revocationDate: now,
     })),
@@ -99,4 +116,20 @@ test("malformed archive framing cannot select the opaque decoder", async () => {
   copy[oid + 12] = 0x83;
   expect(decodeCms(copy).attrs).toBeUndefined();
   expect((await inspect(copy)).integrity).toBe("indeterminate");
+});
+
+test("scans all 1600 archived entries for absence and a final serial match", async () => {
+  const result = await inspect(contents);
+  const verify = readArchiveCrl(result.archiveCrls![0]!)!;
+  expect(await verify(leaf, root, inspectionTime)).toBe("good");
+  expect(await verify(listed, root, inspectionTime)).toBe("revoked");
+});
+
+test("the issuer signature covers even entries omitted from the metadata tree", async () => {
+  const result = await inspect(contents);
+  const crl = Buffer.from(result.archiveCrls![0]!);
+  const index = crl.indexOf(Buffer.from(new Integer({ value: 11000 }).toBER(false)), 10000);
+  expect(index).toBeGreaterThan(10000);
+  crl[index + 3] ^= 1;
+  expect(await readArchiveCrl(crl)!(listed, root, inspectionTime)).toBe("unverified");
 });

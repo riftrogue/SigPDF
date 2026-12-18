@@ -43,12 +43,13 @@ After inspection the engine applies the [SRS result rules](SRS.md#result-interpr
 
 | Failure code | Meaning under the current verification policy |
 | --- | --- |
+| `certificate-binding-mismatch` | The CAdES reference conflicts with the selected signer certificate. This alone cannot establish that PDF bytes changed. |
 | `integrity-failed` | The detached signature or signed digest failed verification. |
 | `certificate-untrusted` | The current-time path check found a conclusive failure. See `trustIssues`. |
 | `certificate-revoked` | Fresh verified evidence identifies a revoked certificate in the path. See `revocationChecks`. |
 | `modification-prohibited` | An observed edit violates a supported signed restriction. |
 
-Any failure makes that signature invalid. The engine records every failure and retains the unresolved checks alongside them. Unsupported extraction suppresses the redundant unsupported integrity code. Partial coverage and uncertain permissions remain unresolved. An unsigned timestamp attribute can fail independently of the outer signature. The timestamp code records why trusted signing time remains unresolved, including when the token is absent. The current profile never establishes full validity.
+Any failure makes that signature invalid. The engine records every failure and retains the unresolved checks alongside them. Unsupported extraction suppresses the redundant unsupported integrity code. Partial coverage and uncertain permissions remain unresolved. An unsigned timestamp attribute can fail independently of the outer signature. The timestamp code distinguishes absent or unresolved tokens from trusted tokens. A trusted timestamp still leaves the exact signing instant unknown. The current profile never establishes full validity.
 
 For inspected documents, any invalid signature makes the document decision invalid. Otherwise the decision is indeterminate. The two zero-based index lists point to the original signature results in discovery order. An invalid signature can also have unresolved checks. The document decision does not establish that other signatures failed or that the entire document was altered. Opening errors, incomplete discovery and empty discovery return their existing statuses without a document decision.
 
@@ -97,29 +98,45 @@ The [PAdES DSS](https://www.etsi.org/deliver/etsi_en/319100_319199/31914201/01.0
 
 [Delegated OCSP](https://www.rfc-editor.org/rfc/rfc6960.html#section-4.2.2.2) requires one matching embedded responder certificate signed directly by the target issuer. The engine checks its issuer signature, non-CA role, explicit OCSP signing purpose, key usage and validity at production and inspection. This profile requires a noncritical OCSP no-check extension containing DER NULL. Otherwise the responder's own revocation status cannot be resolved offline.
 
-Encrypted and filtered DSS streams, VRI-specific lookups, validation of Adobe revocation attributes, responder key hashes, SHA-1 CertIDs, timestamp authority revocation and historical validation remain unsupported. The CMS parser must first be able to decode the outer container. Malformed outer structures can prevent inspection.
+Encrypted and filtered DSS streams, VRI-specific lookups, mixed Adobe OCSP and CRL archives, responder key hashes, SHA-1 CertIDs, archival proof renewal and full long-term validation remain unsupported. The CMS parser must first be able to decode the outer container. Malformed outer structures can prevent inspection.
 
 ### Signature timestamp prototype
 
-The engine checks one [RFC 3161 signature timestamp](https://www.rfc-editor.org/rfc/rfc3161.html#appendix-A) in CMS unsigned attributes. PKI.js verifies the token imprint against the outer signature value and verifies the token signature. The engine checks the signed content type, digest profile and [SigningCertificateV2](https://www.rfc-editor.org/rfc/rfc5816.html) binding using one [default SHA-256 ESSCertIDv2](https://www.rfc-editor.org/rfc/rfc5035.html#section-4) without issuerSerial or policies.
+The engine checks one [RFC 3161 signature timestamp](https://www.rfc-editor.org/rfc/rfc3161.html#appendix-A) in CMS unsigned attributes. PKI.js verifies the token imprint against the outer signature value and verifies the token signature. The engine checks the signed content type, digest profile and [SigningCertificateV2](https://www.rfc-editor.org/rfc/rfc5816.html) binding using the [shared ESS certificate check](#detached-cades-certificate-binding).
 
 Only primitive encapsulated content and the five mandatory TSTInfo fields with whole-second UTC time are supported. Future claims are withheld against the device clock. Multiple tokens, optional TSTInfo fields, legacy certificate bindings and standalone PDF document timestamps are outside this profile.
 
-The TSA leaf must have a critical extended key usage restricted to time stamping. The engine evaluates its path at the claimed instant with separately configured timestamp roots. It never automatically reuses document roots. The token policy OID is reported without policy approval. Even a trusted path leaves the timestamp indeterminate pending policy and revocation checks. The claimed instant never changes document signer path evaluation or establishes overall validity.
+The TSA leaf must have a critical extended key usage restricted to time stamping. The engine never automatically reuses document roots. Applications supply a separate `timestampTrustStore` and an explicit `timestampPolicyOids` allowlist. No policy or timestamp authority is accepted by default.
+
+As a conservative local policy, the engine requires trusted TSA paths and good revocation status both at token issuance and at the current device-clock instant. It checks the token's CMS revocation set and supported PDF DSS evidence separately at each instant. A revoked authority fails the token. Missing evidence, an unapproved policy or an authority that has since expired cannot establish a trusted token. The additional current check limits reliance on backdated claims. This profile cannot establish long-term validity after TSA expiry.
+
+### Historical signer checks
+
+The engine ignores PDF dates and [signer-asserted CMS signingTime](https://www.rfc-editor.org/rfc/rfc5652.html#section-11.3) as independent time evidence. A trusted [RFC 3161 token](https://www.rfc-editor.org/rfc/rfc3161.html#appendix-A) establishes an upper bound on signature creation. Only when PDF integrity also passes does the engine evaluate the same signer path at the token instant. It rechecks signer revocation from supported document CMS, Adobe and DSS evidence using the same freshness rules at that instant. Evidence issued later cannot establish a good result for an earlier instant under this policy.
+
+The optional `atTimestamp` result uses today's configured anchors. It cannot reconstruct historical trust-store membership, establish the exact signing instant or replace current findings. A signer expired today remains invalid under the existing current-time policy even if its earlier path was trusted. No token alone establishes document validity.
 
 ### Large signed revocation archives
 
-A large Adobe revocation archive (OID `1.2.840.113583.1.1.8`) may contain thousands of CRL entries. The engine authenticates the signed attribute bytes without interpreting the CRLs. It reports `adobeRevocation: "unchecked"` and withholds a good revocation verdict. Independently authenticated revocations still take precedence.
+A large Adobe revocation archive (OID `1.2.840.113583.1.1.8`) may contain thousands of CRL entries. The engine uses archived CRLs only after verifying the outer CMS signature and establishing a trusted document path. It reports `adobeRevocation` as `unchecked` until it attempts archive checks. An `evaluated` result records the attempt. Inspect `revocationChecks` for per-certificate results with origin `adobe`. Independently authenticated revocations still take precedence.
 
-For definite-length, single-signer CMS with up to 32 signed attributes, a bounded framing pass follows the signed-attribute path. It only selects a single CRL-only archive of at least 16 KiB containing one to eight CRL envelopes. Other layouts use the ordinary parser limits. On a private parsing copy, a temporary primitive tag keeps ASN1.js from expanding the archive value. The original tag is restored before PKI.js reads the signed bytes. The engine compares the library's signature input byte for byte with the original signed attributes, allowing only the [RFC 5652 section 5.4](https://www.rfc-editor.org/rfc/rfc5652.html#section-5.4) SET OF tag substitution. A mismatch leaves integrity indeterminate. This depends on ASN1.js retaining the original views and PKI.js preserving the encoded attributes. Regression tests exercise both conditions.
+For definite-length, single-signer CMS with up to 32 signed attributes, a bounded framing pass follows the signed-attribute path. It only selects a single CRL-only archive containing one to eight CRL envelopes. Other layouts use the ordinary parser limits. For archives of at least 16 KiB, a temporary primitive tag on a private parsing copy keeps ASN1.js from expanding the archive value. The original tag is restored before PKI.js reads the signed bytes. The engine compares the library's signature input byte for byte with the original signed attributes, allowing only the [RFC 5652 section 5.4](https://www.rfc-editor.org/rfc/rfc5652.html#section-5.4) SET OF tag substitution. A mismatch leaves integrity indeterminate. This depends on ASN1.js retaining the original views and PKI.js preserving the encoded attributes. Regression tests exercise both conditions.
 
-The archive payload remains opaque, including its internal structure, signatures, freshness and individual revocation entries. No archive value is used for trust or issuer discovery. See [Gazette measurements](ROADMAP.md#public-gazette-compatibility-observations).
+The engine retains views of the original CRL bytes. It decodes up to 16 KiB of metadata separately from the entry list. PKI.js verifies the issuer signature over the exact original [TBSCertList](https://www.rfc-editor.org/rfc/rfc5280.html#section-5.1.1.3), including all entries. Only matching, authenticated, current direct v2 lists proceed to serial lookup. The reader processes one DER entry at a time, up to 8192 entries per list and 256 bytes per entry. Entry extensions remain unsupported. A partial scan cannot prove absence. Fresh evidence for every non-root certificate is required for a good path result. No archive data can supply a trust anchor. See [Gazette measurements](ROADMAP.md#public-gazette-compatibility-observations).
 
 ### CMS integrity prototype
 
-ASN1.js decodes one CMS object with zero padding. PKI.js uses Web Crypto to check the concatenated original spans. The supported profile is detached adbe.pkcs7.detached with one supported signer and a unique embedded certificate matching issuer and serial. Embedded payloads are rejected to prevent substitution of the signed PDF bytes. Tests cover direct signatures and CMS signed attributes. The engine returns the signer certificate and treats its name as untrusted.
+ASN1.js decodes one CMS object with zero padding. PKI.js uses Web Crypto to check the concatenated original spans. The supported subfilters are `adbe.pkcs7.detached` and a subset of `ETSI.CAdES.detached`, each with one supported signer and a unique embedded certificate matching issuer and serial. Embedded payloads are rejected to prevent substitution of the signed PDF bytes. Tests cover direct signatures and CMS signed attributes. The engine returns the signer certificate and treats its name as untrusted.
 
 A cryptographic mismatch fails integrity. Unsupported profiles and inconclusive parsing or crypto errors cannot pass. A pass applies only to the declared spans. It cannot establish signature dictionary binding, PDF coverage, trust, time validity, revocation or permitted revisions. The path validator evaluates certificate trust separately. The prototype copies the signed spans into memory for Web Crypto and runs CMS parsing on the main thread.
+
+### Detached CAdES certificate binding
+
+For `ETSI.CAdES.detached`, require signed content-type, message-digest and one SigningCertificateV2 attribute. This implements a subset of the signing certificate protection described in [ETSI EN 319 142-1](https://www.etsi.org/deliver/etsi_en/319100_319199/31914201/01.03.01_60/en_31914201v010301p.pdf#page=25). A reference in unsigned attributes cannot satisfy this requirement.
+
+The [RFC 5035](https://www.rfc-editor.org/rfc/rfc5035.html#section-4) check hashes the exact embedded certificate encoding using the default SHA-256 or a supported explicit SHA-2 identifier, independently of the CMS digest. It accepts one ESSCertIDv2. Optional issuerSerial requires one directoryName matching the encoded issuer and an equal serial number. Duplicate attributes, legacy SHA-1 references, additional certificate references, policy lists and other name forms are outside this profile.
+
+A reference mismatch fails the integrity profile before signing-key verification. A matching reference still requires the ordinary CMS signature and PDF digest checks. Missing or unsupported references cannot pass. `certificateBinding` describes the reference check alone. No PAdES conformance level is assigned. Full PDF dictionary validation, policy handling and third-party interoperability tests remain open.
 
 ### Signature algorithms
 

@@ -42,20 +42,25 @@ export type SignatureAlgorithm = {
 };
 
 export type TimestampResult = {
-  timestamp: "unchecked" | "absent" | "unsupported" | "failed" | "indeterminate";
+  timestamp: "trusted" | "unchecked" | "absent" | "unsupported" | "failed" | "indeterminate";
   /** Only exposed after signature binding, token signature and certificate hash checks. */
   timestampEvidence?: {
     tokenIntegrity: "passed";
     claimedTime: string;
     policyOid: string;
+    policyAccepted: boolean;
     authorityPath: PathValidation;
-    revocation: "unknown";
+    revocation: RevocationResult["revocation"];
+    currentAuthorityPath: PathValidation;
+    currentRevocation: RevocationResult["revocation"];
   };
 };
 
 export type IntegrityResult = TimestampResult & {
   algorithm?: SignatureAlgorithm;
-  adobeRevocation?: "unchecked";
+  /** Signed ESS reference to the selected certificate, independent of path trust. */
+  certificateBinding?: "matched" | "mismatch" | "missing" | "unsupported" | "indeterminate";
+  adobeRevocation?: "unchecked" | "evaluated";
   cmsLimit?: "node-count" | "nesting-depth";
   chain: CertificateChain;
   integrity: "passed" | "failed" | "unsupported" | "indeterminate";
@@ -66,6 +71,8 @@ export type VerifyOptions = {
   password?: string;
   /** Explicit TSA anchors only. Disabled by default. */
   timestampTrustStore?: TrustStore;
+  /** Explicit RFC 3161 policy OIDs accepted by the application. Empty by default. */
+  timestampPolicyOids?: readonly string[];
   /** Omit for the bundled store, pass null for embedded certificates only. */
   trustStore?: TrustStore | null;
 };
@@ -107,7 +114,7 @@ export type RevisionAnalysis = {
 
 export type RevocationCheck = {
   certificateIndex: number;
-  origin: "cms" | "dss";
+  origin: "cms" | "dss" | "adobe";
   source: "ocsp" | "crl" | "other";
   status: "good" | "revoked" | "unknown" | "stale" | "unsupported" | "unverified" | "unrelated";
 };
@@ -120,13 +127,14 @@ export type RevocationResult = {
 };
 
 export type SignatureFailure =
-  | "integrity-failed" | "certificate-untrusted" | "certificate-revoked" | "modification-prohibited";
+  | "integrity-failed" | "certificate-binding-mismatch" | "certificate-untrusted" | "certificate-revoked" | "modification-prohibited";
 
 export type UnresolvedCheck =
   | "extraction-unsupported" | "integrity-unsupported" | "integrity-indeterminate"
   | "trust-indeterminate" | "coverage-partial" | "coverage-indeterminate"
   | "permission-indeterminate" | "revocation-unknown"
-  | `timestamp-${TimestampResult["timestamp"]}`;
+  | "exact-signing-time-unknown"
+  | `timestamp-${Exclude<TimestampResult["timestamp"], "trusted">}`;
 
 export type SignatureDecision = {
   validity: "invalid" | "indeterminate";
@@ -142,6 +150,8 @@ export type DocumentDecision = {
 };
 
 export type SignatureResult = IntegrityResult & PathValidation & RevisionAnalysis & RevocationResult & SignatureDecision & {
+  /** Separate signer checks at the trusted token time, never an exact signing date. */
+  atTimestamp?: PathValidation & RevocationResult;
   trustStore: TrustStoreStatus;
   extraction: "unsupported" | "extracted";
   details?: {
