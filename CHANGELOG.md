@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Verify CMS signatures containing large Adobe CRL archives without expanding the individual entries. Report archive revocation evidence as unchecked.
 - Recognize selected CCA subscriber document-signing purposes on paths to the pinned CCA India 2022 root. Record public Gazette compatibility results.
 - Accept signature slots up to 256 KiB with a 4 MiB combined limit. Report CMS node and nesting limits separately from cryptographic failures.
 - Read global OCSP and CRL streams from supported PDF security stores and verify directly authorized delegated OCSP responders offline. Report each observation’s origin.

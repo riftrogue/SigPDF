@@ -44,7 +44,7 @@ export async function verifyPdf(
       for (const item of found.signatures) {
         const { evidence, ...check } = await verifyIntegrity(bytes, item, local.anchors, await timestampStore, now);
         const path = validatePath(check.chain, local, now);
-        const status = await checkRevocation(evidence, dss, check.chain, path.trust, now);
+        const status = await checkRevocation(evidence, dss, check.chain, path.trust, now, check.adobeRevocation);
         const revision = analyzeRevision(bytes, item);
         if (check.integrity === "passed") checkPermissions(bytes, item, revision);
         const observations = {

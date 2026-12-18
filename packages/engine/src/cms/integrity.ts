@@ -1,6 +1,6 @@
 import { digest as getDigest, signatureAlgorithm } from "../crypto/algorithms.ts";
 import type { LocalAnchor, LoadedStore } from "../trust/store.ts";
-import { fromBER } from "asn1js";
+import { adobeArchive, decodeCms, exactAttributes } from "./archive.ts";
 import {
   ContentInfo, IssuerAndSerialNumber, SignedData, SignedDataVerifyError,
 } from "pkijs";
@@ -28,7 +28,7 @@ export async function verifyIntegrity(
 
   try {
     // Decode one CMS object. Only zero-filled reservation space may follow it.
-    const decoded = fromBER(item.contents, { maxDepth: 32, maxNodes: 4096 });
+    const { decoded, attrs } = decodeCms(item.contents);
     if (decoded.offset <= 0) {
       // ASN1.js reports parser limits as strings. Unrecognized errors remain indeterminate.
       if (decoded.result.error === "Maximum ASN.1 node count exceeded") return { ...unknown, cmsLimit: "node-count" };
@@ -43,6 +43,10 @@ export async function verifyIntegrity(
     if (cms.encapContentInfo.eContent !== undefined ||
         cms.encapContentInfo.eContentType !== dataOid || cms.signerInfos.length !== 1) return unsupported;
     const signer = cms.signerInfos[0]!;
+    if (attrs && !exactAttributes(signer, attrs)) return unknown;
+    if (signer.signedAttrs?.attributes.some(a => a.type === adobeArchive)) {
+      unknown.adobeRevocation = "unchecked";
+    }
     const sid = signer.sid;
     const hash = getDigest(signer.digestAlgorithm);
     if (!(sid instanceof IssuerAndSerialNumber) || !hash ||

@@ -97,7 +97,7 @@ The [PAdES DSS](https://www.etsi.org/deliver/etsi_en/319100_319199/31914201/01.0
 
 [Delegated OCSP](https://www.rfc-editor.org/rfc/rfc6960.html#section-4.2.2.2) requires one matching embedded responder certificate signed directly by the target issuer. The engine checks its issuer signature, non-CA role, explicit OCSP signing purpose, key usage and validity at production and inspection. This profile requires a noncritical OCSP no-check extension containing DER NULL. Otherwise the responder's own revocation status cannot be resolved offline.
 
-Encrypted and filtered DSS streams, VRI-specific lookups, Adobe revocation attributes, responder key hashes, SHA-1 CertIDs, timestamp authority revocation and historical validation remain unsupported. The CMS parser must first be able to decode the outer container. Malformed outer structures can prevent inspection.
+Encrypted and filtered DSS streams, VRI-specific lookups, validation of Adobe revocation attributes, responder key hashes, SHA-1 CertIDs, timestamp authority revocation and historical validation remain unsupported. The CMS parser must first be able to decode the outer container. Malformed outer structures can prevent inspection.
 
 ### Signature timestamp prototype
 
@@ -106,6 +106,14 @@ The engine checks one [RFC 3161 signature timestamp](https://www.rfc-editor.org/
 Only primitive encapsulated content and the five mandatory TSTInfo fields with whole-second UTC time are supported. Future claims are withheld against the device clock. Multiple tokens, optional TSTInfo fields, legacy certificate bindings and standalone PDF document timestamps are outside this profile.
 
 The TSA leaf must have a critical extended key usage restricted to time stamping. The engine evaluates its path at the claimed instant with separately configured timestamp roots. It never automatically reuses document roots. The token policy OID is reported without policy approval. Even a trusted path leaves the timestamp indeterminate pending policy and revocation checks. The claimed instant never changes document signer path evaluation or establishes overall validity.
+
+### Large signed revocation archives
+
+A large Adobe revocation archive (OID `1.2.840.113583.1.1.8`) may contain thousands of CRL entries. The engine authenticates the signed attribute bytes without interpreting the CRLs. It reports `adobeRevocation: "unchecked"` and withholds a good revocation verdict. Independently authenticated revocations still take precedence.
+
+For definite-length, single-signer CMS with up to 32 signed attributes, a bounded framing pass follows the signed-attribute path. It only selects a single CRL-only archive of at least 16 KiB containing one to eight CRL envelopes. Other layouts use the ordinary parser limits. On a private parsing copy, a temporary primitive tag keeps ASN1.js from expanding the archive value. The original tag is restored before PKI.js reads the signed bytes. The engine compares the library's signature input byte for byte with the original signed attributes, allowing only the [RFC 5652 section 5.4](https://www.rfc-editor.org/rfc/rfc5652.html#section-5.4) SET OF tag substitution. A mismatch leaves integrity indeterminate. This depends on ASN1.js retaining the original views and PKI.js preserving the encoded attributes. Regression tests exercise both conditions.
+
+The archive payload remains opaque, including its internal structure, signatures, freshness and individual revocation entries. No archive value is used for trust or issuer discovery. See [Gazette measurements](ROADMAP.md#public-gazette-compatibility-observations).
 
 ### CMS integrity prototype
 

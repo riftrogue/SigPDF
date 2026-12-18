@@ -13,16 +13,17 @@ function decode(bytes: Uint8Array) {
 /** Only a complete, independently trusted path identifies authoritative issuers. */
 export async function checkRevocation(
   cms: SignedData["crls"], dss: Dss, chain: CertificateChain, trust: PathValidation["trust"], now: Date,
+  adobeRevocation?: "unchecked",
 ): Promise<RevocationResult> {
   const dssStatus = dss.status;
   const evidence = [...(cms ?? []), ...dss.entries];
   const revocationChecks: RevocationCheck[] = [];
   const unknown = (revocationReason: RevocationResult["revocationReason"]): RevocationResult =>
     ({ dssStatus, revocation: "unknown", revocationReason, revocationChecks });
-  if (!evidence.length) return unknown(dssStatus === "partial" ? "incomplete" : "missing");
+  if (!evidence.length) return unknown(adobeRevocation || dssStatus === "partial" ? "incomplete" : "missing");
   if (trust !== "trusted" || chain.certificates.length < 2) return unknown("path-unresolved");
   if (evidence.length > 16 || (cms?.length ?? 0) > 8) return unknown("limit-exceeded");
-  let complete = dssStatus !== "partial";
+  let complete = !adobeRevocation && dssStatus !== "partial";
   try {
     const path = chain.certificates.map(entry => decode(entry.certificate));
     for (const [certificateIndex, subject] of path.slice(0, -1).entries()) {

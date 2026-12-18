@@ -47,9 +47,13 @@ On 2026-12-18, Node 24 inspected three public Gazette of India PDFs in memory us
 | --- | --- | --- |
 | [2025/267054](https://egazette.gov.in/WriteReadData/2025/267054.pdf) | `571c115058581a42227e5552e772b976ffcba66a4c7a999f6b9d87cdac175408` | Integrity passed, path trusted, validity indeterminate |
 | [2026/271167](https://egazette.gov.in/WriteReadData/2026/271167.pdf) | `cff468b690eb5a1df02598e5347b69e14efbc5339a4746cb54c5385f2a3b8261` | Integrity passed, path trusted, validity indeterminate |
-| [2026/270230](https://egazette.gov.in/WriteReadData/2026/270230.pdf) | `1d7e6985d7ee6e6d998dba27f655d694b88468b3e96a1ad3b404fa990d587fdf` | Extracted 230,935 bytes, CMS node limit reached, validity indeterminate |
+| [2026/270230](https://egazette.gov.in/WriteReadData/2026/270230.pdf) | `1d7e6985d7ee6e6d998dba27f655d694b88468b3e96a1ad3b404fa990d587fdf` | Integrity passed, path trusted, Adobe revocation unchecked, validity indeterminate |
 
-The first two used RSA PKCS#1 v1.5 with SHA-256 and the same SignX hierarchy ending at CCA India 2022. Neither had a supported signature timestamp or confirmed revocation status. Changing one signed header byte in each copy caused integrity failure. The third exceeded the ASN.1 budget even after increasing the single-slot limit. A larger diagnostic parse used roughly 60 MiB of additional Node heap in one run. Profile memory before considering a higher limit. Other issuers, personal documents and phone behavior remain untested in this exercise. Automated tests use synthetic chains and a test-only substitute pin.
+The first two used RSA PKCS#1 v1.5 with SHA-256 and the same SignX hierarchy ending at CCA India 2022. Neither had a supported signature timestamp or confirmed revocation status. Changing one signed header byte in each copy caused integrity failure. The third originally exceeded the 4096-node CMS limit. With [bounded archive parsing](ARCHITECTURE.md#large-signed-revocation-archives), it passed integrity and path checks through the same hierarchy. The archive remains unchecked and the timestamp absent. Separate edits to the signed PDF header and to the archive both failed integrity.
+
+A single Node 24.24.0 Android arm64 comparison on the third file used the same 230,935-byte slot and requested garbage collection before each decode. The bounded decoder ran first and increased heap usage by 4.9 MiB over 16 ms. A diagnostic ASN1.js decode with a 65,536-node ceiling increased heap usage by 76 MiB over 313 ms. These are immediate heap deltas for CMS decoding alone. Peak memory, browser performance and other inputs remain unmeasured. The production node limit stays at 4096.
+
+Other issuers, personal documents and phone behavior remain untested in this exercise. Automated tests use synthetic chains and a test-only substitute pin.
 
 ## 3. Reliability (FR-01–07)
 
