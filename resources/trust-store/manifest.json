@@ -1,0 +1,10 @@
+{
+  "version": "india-1",
+  "anchors": [
+    {
+      "id": "cca-india-2022",
+      "source": "https://cca.gov.in/cca/sites/default/files/files/CCAIndia2022.cer",
+      "fingerprintSha256": "9A:3F:D3:17:67:98:E8:42:DD:CB:12:C2:62:F1:1C:FA:CC:A7:0A:8B:84:C6:EA:6F:DA:30:84:2A:95:A9:4C:D8"
+    }
+  ]
+}

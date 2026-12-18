@@ -19,8 +19,10 @@ beforeAll(async () => {
 async function inspect(pdf: Uint8Array) {
   const result = await verifyPdf(pdf, { password: "synthetic" });
   if (result.status !== "inspected") throw new Error(result.status);
+  const untrusted = result.signatures[0]!.chain.status === "self-signed-end";
   expect(result.signatures[0]).toMatchObject({
-    integrity: "passed", trust: "unchecked", validity: "indeterminate",
+    integrity: "passed", trust: untrusted ? "untrusted" : "indeterminate",
+    validity: untrusted ? "invalid" : "indeterminate",
   });
   return result.signatures[0]!.chain;
 }

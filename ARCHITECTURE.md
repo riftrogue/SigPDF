@@ -49,17 +49,17 @@ The prototype limits input to 10 MiB in the page and engine, candidate count to 
 
 ASN1.js decodes one CMS object with zero padding. PKI.js uses Web Crypto to check the concatenated original spans. The supported profile is detached adbe.pkcs7.detached with one RSA PKCS#1 v1.5 SHA-256 signer and a unique embedded certificate matching issuer and serial. Embedded payloads are rejected to prevent substitution of the signed PDF bytes. Tests cover direct signatures and CMS signed attributes. The engine returns the signer certificate and treats its name as untrusted.
 
-A cryptographic mismatch fails integrity. Unsupported profiles and inconclusive parsing or crypto errors cannot pass. A pass applies only to the declared spans. It cannot establish signature dictionary binding, PDF coverage, trust, time validity, revocation or permitted revisions. These checks remain pending. The prototype copies the signed spans into memory for Web Crypto and runs CMS parsing on the main thread.
+A cryptographic mismatch fails integrity. Unsupported profiles and inconclusive parsing or crypto errors cannot pass. A pass applies only to the declared spans. It cannot establish signature dictionary binding, PDF coverage, trust, time validity, revocation or permitted revisions. The path validator evaluates certificate trust separately. The prototype copies the signed spans into memory for Web Crypto and runs CMS parsing on the main thread.
 
 ### Signer certificate inspection
 
 For the supported CMS profile, the engine matches a unique X.509 certificate by issuer and serial. It uses the corresponding original ASN.1 certificate bytes in the CMS certificate set for the public `certificate` field and SHA-256 fingerprint. This relies on PKI.js preserving certificate order. The fingerprint is null if the digest is unavailable.
 
-The engine reads [RFC 5280 certificate fields](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.1.2) through the [PKI.js Certificate API](https://pkijs.org/docs/api/classes/Certificate/). Subject and issuer attributes are ordered lists with repeated OIDs preserved and null for non-text values. Flattening loses multi-valued RDN boundaries, so these fields are for inspection only. Serial numbers are hexadecimal to avoid numeric precision loss. UTC dates describe the stated validity period. Time validity, path validation, revocation and identity checks remain pending. Untrusted certificate data can accompany a failed signature.
+The engine reads [RFC 5280 certificate fields](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.1.2) through the [PKI.js Certificate API](https://pkijs.org/docs/api/classes/Certificate/). Subject and issuer attributes are ordered lists with repeated OIDs preserved and null for non-text values. Flattening loses multi-valued RDN boundaries, so these fields are for inspection only. Serial numbers are hexadecimal to avoid numeric precision loss. UTC dates describe the stated validity period. Path validation uses device time. Revocation and identity checks remain pending. Untrusted certificate data can accompany a failed signature.
 
 ### Embedded certificate chain building
 
-The engine constructs a candidate path from the CMS signer toward its issuers. This step follows the separation between [path building](https://www.rfc-editor.org/rfc/rfc4158.html#section-5) and [path validation](https://www.rfc-editor.org/rfc/rfc5280.html#section-6). It only searches embedded X.509 certificates. It performs no network retrieval and has no trust anchors.
+The engine constructs a candidate path from the CMS signer toward its issuers. This step follows the separation between [path building](https://www.rfc-editor.org/rfc/rfc4158.html#section-5) and [path validation](https://www.rfc-editor.org/rfc/rfc5280.html#section-6). It considers embedded X.509 certificates and the configured local anchors without network retrieval.
 
 The engine matches the child's encoded issuer name to each candidate's encoded subject name. It uses PKI.js to verify the child's certificate signature with each matching key. A name match alone cannot extend the path. This prototype requires exact name encodings, RSA keys and SHA-256 with PKCS#1 v1.5 signatures. Equivalent names in different encodings may be missed. The engine does not yet use key identifiers or explore alternate paths.
 
@@ -68,15 +68,37 @@ The chain retains the unambiguous prefix in signer-first order. The engine retur
 | Status | Meaning |
 | --- | --- |
 | `not-built` | No supported signer was available for path building. |
+| `anchor-found` | The path reached an exact configured certificate. Policy checks follow. |
 | `self-signed-end` | The final certificate verified its own signature. It remains untrusted. |
-| `issuer-missing` | No embedded subject matched the current issuer. |
+| `issuer-missing` | No candidate subject matched the current issuer. |
 | `signature-mismatch` | Matching candidates were checked and none verified this link. |
 | `ambiguous` | Multiple distinct candidates verified the link. |
 | `cycle` | The next certificate already occurs earlier in the path. |
 | `unsupported` or `indeterminate` | An unsupported algorithm or unresolved check prevented a unique choice. |
 | `limit-exceeded` | Traversal would exceed 16 embedded certificates, eight path entries or 32 verification attempts per CMS. |
 
-Identical issuer encodings are deduplicated after unique signer selection. Limits apply to traversal after CMS parsing. The builder makes no CA authorization, key usage, validity period, policy or revocation decision. These checks belong to the future trust validation step. A path may be inspectable even if the PDF signature fails.
+Identical issuer encodings are deduplicated after unique signer selection. Limits apply to traversal after CMS parsing. The builder makes no CA authorization, key usage, validity period, policy or revocation decision. A separate validator applies the supported certificate policy. A path may be inspectable even if the PDF signature fails.
+
+### Local trust store
+
+The engine uses a [versioned offline bundle](resources/trust-store/README.md). The application supplies the trust inputs independently of the document, following [RFC 5280 section 6.1.1](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.1.1). The default store is loaded once. A custom store replaces it for one call and is copied before asynchronous work. Explicit null disables anchor lookup. Only public certificate bytes and their pins are bundled.
+
+The initial profile accepts up to 16 distinct self-signed CA certificates up to 16 KiB each. Loading verifies DER boundaries, SHA-256 pins, CA basic constraints, certificate signing usage when present and self-signatures. If any entry fails, the whole store is unavailable. Embedded chain building and signed-byte checks continue independently. No partial or default fallback occurs for broken custom configuration.
+
+Exact certificate bytes identify an anchor. The store can supply an omitted root after verifying the preceding certificate link. Chain building stops at that root. A matching subject alone never identifies an anchor. The store does not supply missing intermediates. Results expose the store state and matching anchor separately from trust and overall validity.
+
+### Current-time certificate path validation
+
+SigPDF 0.0.2 checks the exact signer-first path produced by the bounded builder. PKI.js verifies the certificate signatures during traversal. The validator rechecks the endpoint against the loaded anchor ID, SHA-256 pin and DER bytes. It decodes the selected certificates as DER before applying policy. A document cannot nominate a trusted root.
+
+The initial policy covers part of [RFC 5280 path processing](https://www.rfc-editor.org/rfc/rfc5280.html#section-6). It checks all certificates at one device-clock instant per PDF, including the endpoints of the validity intervals. As local policy, it applies expiry and constraint checks to the anchor certificate too. The device clock is not trusted signing-time evidence. An expiry result describes the current check only.
+
+- The signer must be an end entity. Each issuer must have CA basic constraints. Path-length limits count only non-self-issued intermediate CAs below the constrained certificate.
+- When key usage is present the signer needs digitalSignature or contentCommitment and cannot have keyCertSign. Issuers need keyCertSign. If extended key usage is present the profile requires [documentSigning](https://www.rfc-editor.org/rfc/rfc9336.html#section-4) or anyExtendedKeyUsage.
+- Duplicate extensions and malformed supported fields fail the profile. Unsupported critical extensions and unimplemented name or policy constraints prevent a trusted result. Complete policy processing, alternative path search, revocation and timestamp validation remain outside this profile.
+- A conclusive failure takes precedence over unresolved checks. An unconfigured self-signed endpoint is untrusted with a loaded store. Missing issuers, ambiguous candidates and unavailable stores leave trust indeterminate absent an independent failure.
+
+The API reports trust separately from CMS integrity. A tampered document may carry a trusted certificate path. Failed integrity or untrusted paths yield invalid overall results. All other overall results remain indeterminate while required checks are missing. The bundled root is a development pin with outstanding out-of-band confirmation.
 
 ## Deployment
 

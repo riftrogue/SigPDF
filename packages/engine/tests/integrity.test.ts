@@ -24,7 +24,6 @@ test.each([false, true])("checks phone sample with tampering = %s", async tamper
   const original = bytes.slice();
   const result = await verifyIntegrity(bytes, await candidate(bytes));
   expect(result.integrity).toBe(tampered ? "failed" : "passed");
-  expect(result.trust).toBe("unchecked");
   expect(result.signer?.commonName).toBe("sigPDF synthetic test");
   expect(new X509Certificate(result.signer!.certificate).subject).toBe("CN=sigPDF synthetic test");
   expect(bytes).toEqual(original);

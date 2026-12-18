@@ -25,7 +25,7 @@ Node tests cover missing and incorrect passwords. Those two browser results were
 - Assess coverage, revisions and possible prohibited changes. Expose structured results for each signature and the document.
 - Test that unsupported or incomplete checks are explicit and that missing offline revocation evidence remains unknown.
 
-**Progress.** Signer inspection and embedded candidate path building are implemented for the [limited RSA profile](ARCHITECTURE.md#embedded-certificate-chain-building). Node tests exercise synthetic three-certificate paths through the PDF API. Explicit trust anchors and path validation remain pending.
+**Progress.** Signer inspection and embedded candidate path building are implemented for the [limited RSA profile](ARCHITECTURE.md#embedded-certificate-chain-building). Node tests exercise synthetic three-certificate paths through the PDF API. The [first offline store](resources/trust-store/README.md) supports explicit anchor lookup. Version 0.0.2 adds [current-time path checks](ARCHITECTURE.md#current-time-certificate-path-validation) and structured reasons. Trusted signing time, revocation, revisions and production trust review remain pending.
 
 ## 3. Reliability (FR-01–07)
 

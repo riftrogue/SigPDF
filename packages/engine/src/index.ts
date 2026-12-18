@@ -1,11 +1,13 @@
+import { validatePath } from "./trust/validate.ts";
+import { loadTrustStore } from "./trust/store.ts";
 import { verifyIntegrity } from "./cms/integrity.ts";
 import { openPdf } from "./pdf/openPdf.ts";
 import { discoverSignatures } from "./pdf/signatures.ts";
 import type { SignatureResult, VerificationResult, VerifyOptions } from "./types.ts";
 
 export type {
-  CertificateChain, CertificateDetails, NameAttribute, SignerCertificate,
-  SignatureResult, VerificationResult, VerifyOptions,
+  CertificateChain, CertificateDetails, NameAttribute, PathValidation, SignerCertificate, TrustIssue,
+  SignatureResult, TrustStore, TrustStoreStatus, VerificationResult, VerifyOptions,
 } from "./types.ts";
 export const maxPdfBytes = 10 * 1024 * 1024;
 
@@ -19,21 +21,29 @@ export async function verifyPdf(
   // Preserve a stable source for the entire async operation, including worker transfers.
   let failure: "open-failed" | "discovery-failed" = "open-failed";
   try {
+    const now = new Date();
     const bytes = new Uint8Array(input);
+    const store = loadTrustStore(options.trustStore);
     const opened = await openPdf(bytes, options.password);
     if (opened.status !== "opened") return opened;
     failure = "discovery-failed";
     try {
       const found = await discoverSignatures(opened.document, bytes);
       if (found.status !== "candidates") return found;
+      const local = await store;
       const signatures: SignatureResult[] = [];
       // Verify sequentially to avoid allocating a full signed buffer per signer at once.
       for (const item of found.signatures) {
-        const check = await verifyIntegrity(bytes, item);
+        const check = await verifyIntegrity(bytes, item, local.anchors);
+        const path = validatePath(check.chain, local, now);
         const result: SignatureResult = {
           ...check,
+          ...path,
+          revocation: "unknown",
+          timestamp: "unchecked",
+          trustStore: { ...local.info },
           extraction: item.status,
-          validity: check.integrity === "failed" ? "invalid" : "indeterminate",
+          validity: check.integrity === "failed" || path.trust === "untrusted" ? "invalid" : "indeterminate",
           modifications: "unchecked",
         };
         if (item.status === "extracted") {

@@ -4,16 +4,17 @@ import { sampleBytes } from "./fixtures/sample";
 import encrypted from "./fixtures/encrypted.txt?raw";
 
 test.each([
-  [false, "passed", "indeterminate"],
-  [true, "failed", "invalid"],
-] as const)("public API reports signed-byte results for tampered=%s", async (changed, integrity, validity) => {
+  [false, "passed"],
+  [true, "failed"],
+] as const)("public API reports signed-byte results for tampered=%s", async (changed, integrity) => {
   const bytes = sampleBytes(changed);
   const original = bytes.slice();
   const result = await verifyPdf(bytes, { password: "synthetic" });
   expect(result).toMatchObject({
     status: "inspected",
     signatures: [{
-      integrity, validity, trust: "unchecked", modifications: "unchecked",
+      integrity, validity: "invalid", trust: "untrusted", modifications: "unchecked",
+      trustIssues: [{ code: "untrusted-root", certificateIndex: 0 }],
       signer: { commonName: "sigPDF synthetic test" },
       details: { trailingBytes: 0, contentsLength: 4096 },
     }],

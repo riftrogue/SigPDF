@@ -1,3 +1,4 @@
+import type { LocalAnchor } from "../trust/store.ts";
 import type { Certificate } from "pkijs";
 import type { CertificateChain, CertificateDetails } from "../types.ts";
 import { inspectCertificate } from "./inspect.ts";
@@ -19,13 +20,14 @@ export async function buildChain(
   leaf: EmbeddedCertificate,
   signer: CertificateDetails,
   embedded: EmbeddedCertificate[],
+  anchors: readonly LocalAnchor[] = [],
 ): Promise<CertificateChain> {
   const certificates = [signer];
   const stop = (status: CertificateChain["status"]) => ({ status, certificates });
   if (embedded.length > maxCandidates) return stop("limit-exceeded");
 
   const candidates = [leaf];
-  for (const entry of embedded) {
+  for (const entry of [...embedded, ...anchors]) {
     if (!candidates.some(other => sameBytes(entry.bytes, other.bytes))) candidates.push(entry);
   }
 
@@ -34,6 +36,14 @@ export async function buildChain(
   let attempts = 0;
   try {
     while (true) {
+      // Exact DER identity only. Names and embedded self-signatures cannot authorize roots.
+      const anchor = anchors.find(entry => sameBytes(entry.bytes, child.bytes));
+      if (anchor) {
+        return {
+          status: "anchor-found", certificates,
+          anchor: { id: anchor.id, fingerprintSha256: anchor.fingerprintSha256 },
+        };
+      }
       const cert = child.cert;
       if (!cert.issuer.typesAndValues.length) return stop("indeterminate");
       // Compare the encoded Names, retaining RDN boundaries and attribute types.

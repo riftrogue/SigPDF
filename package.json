@@ -1,12 +1,12 @@
 {
   "name": "sigpdf",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "scripts": {
     "phone": "vite build prototype && vite preview prototype --host 127.0.0.1 --port 4173 --strictPort",
     "typecheck": "tsc --noEmit && tsc -p prototype",
-    "test": "vitest run"
+    "test": "node resources/trust-store/bundle.mjs --check && vitest run"
   },
   "packageManager": "pnpm@12.29.0",
   "devEngines": {

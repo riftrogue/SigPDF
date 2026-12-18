@@ -27,21 +27,23 @@ function keyDetails(cert: Certificate): CertificateDetails["publicKey"] {
   };
 }
 
+export async function fingerprint(bytes: Uint8Array<ArrayBuffer>): Promise<string | null> {
+  try {
+    const engine = getCrypto(true);
+    if (engine instanceof CryptoEngine) {
+      const digest = await engine.digest("SHA-256", bytes);
+      return hex(new Uint8Array(digest), ":");
+    }
+  } catch {
+    // Missing digest support cannot establish a fingerprint.
+  }
+  return null;
+}
+
 /** Describe the embedded certificate without authenticating its claims. */
 export async function inspectCertificate(cert: Certificate, certificate: Uint8Array<ArrayBuffer>): Promise<CertificateDetails> {
   const subject = attributes(cert.subject);
   const serial = cert.serialNumber.valueBlock.valueHexView;
-  let fingerprintSha256: string | null = null;
-  try {
-    const engine = getCrypto(true);
-    if (engine instanceof CryptoEngine) {
-      const digest = await engine.digest("SHA-256", certificate);
-      fingerprintSha256 = hex(new Uint8Array(digest), ":");
-    }
-  } catch {
-    // A missing digest provider must not decide integrity or trust.
-  }
-
   return {
     certificate,
     commonName: subject.find(a => a.oid === "2.5.4.3")?.value ?? null,
@@ -51,6 +53,6 @@ export async function inspectCertificate(cert: Certificate, certificate: Uint8Ar
     notBefore: cert.notBefore.value.toISOString(),
     notAfter: cert.notAfter.value.toISOString(),
     publicKey: keyDetails(cert),
-    fingerprintSha256,
+    fingerprintSha256: await fingerprint(certificate),
   };
 }

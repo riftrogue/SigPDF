@@ -35,8 +35,8 @@ test("the same certificate can accompany different integrity outcomes without ea
   const original = await inspect(false);
   const changed = await inspect(true);
   expect(changed.signer.fingerprintSha256).toBe(original.signer.fingerprintSha256);
-  expect(original.signature).toMatchObject({ integrity: "passed", trust: "unchecked", validity: "indeterminate" });
-  expect(changed.signature).toMatchObject({ integrity: "failed", trust: "unchecked", validity: "invalid" });
+  expect(original.signature).toMatchObject({ integrity: "passed", trust: "untrusted", validity: "invalid" });
+  expect(changed.signature).toMatchObject({ integrity: "failed", trust: "untrusted", validity: "invalid" });
 });
 
 test("preserves repeated name attributes and large serials without inventing a common name", async () => {

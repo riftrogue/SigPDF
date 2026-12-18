@@ -1,3 +1,4 @@
+import type { LocalAnchor } from "../trust/store.ts";
 import { Constructed, Sequence, fromBER, ObjectIdentifier, OctetString } from "asn1js";
 import {
   Certificate, ContentInfo, IssuerAndSerialNumber, SignedData, SignedDataVerifyError,
@@ -44,9 +45,11 @@ function embeddedCertificates(info: ContentInfo, cms: SignedData): EmbeddedCerti
 }
 
 /** Check signed spans and assemble an embedded candidate path without deciding trust. */
-export async function verifyIntegrity(bytes: Uint8Array, item: Candidate): Promise<IntegrityResult> {
+export async function verifyIntegrity(
+  bytes: Uint8Array, item: Candidate, anchors: readonly LocalAnchor[] = [],
+): Promise<IntegrityResult> {
   const unknown: IntegrityResult = {
-    integrity: "indeterminate", trust: "unchecked", chain: { status: "not-built", certificates: [] },
+    integrity: "indeterminate", chain: { status: "not-built", certificates: [] },
   };
   const unsupported = { ...unknown, integrity: "unsupported" } as const;
   if (item.status !== "extracted" || item.subFilter !== "adbe.pkcs7.detached") return unsupported;
@@ -90,7 +93,7 @@ export async function verifyIntegrity(bytes: Uint8Array, item: Candidate): Promi
       // PKI.js 4 reports a signed message-digest mismatch as code 15.
       if (error instanceof SignedDataVerifyError && error.code === 15) result.integrity = "failed";
     }
-    result.chain = await buildChain(leaf, result.signer, embedded);
+    result.chain = await buildChain(leaf, result.signer, embedded, anchors);
     return result;
   } catch {
     return unknown;

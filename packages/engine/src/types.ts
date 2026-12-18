@@ -17,9 +17,20 @@ export type CertificateDetails = {
 
 export type SignerCertificate = CertificateDetails;
 
-/** Candidate path in signer-first order. No certificate is a trust anchor here. */
+/** Only supply anchors from trusted application configuration, never from a PDF. */
+export type TrustStore = {
+  version: string;
+  anchors: readonly { id: string; certificate: Uint8Array; fingerprintSha256: string }[];
+};
+
+export type TrustStoreStatus =
+  | { status: "loaded"; version: string }
+  | { status: "disabled" | "unavailable" };
+
+/** Candidate path in signer-first order. Finding a configured root does not validate a path. */
 export type CertificateChain = {
-  status: "not-built" | "self-signed-end" | "issuer-missing" | "signature-mismatch"
+  anchor?: { id: string; fingerprintSha256: string };
+  status: "anchor-found" | "not-built" | "self-signed-end" | "issuer-missing" | "signature-mismatch"
     | "ambiguous" | "cycle" | "unsupported" | "indeterminate" | "limit-exceeded";
   certificates: CertificateDetails[];
 };
@@ -27,13 +38,35 @@ export type CertificateChain = {
 export type IntegrityResult = {
   chain: CertificateChain;
   integrity: "passed" | "failed" | "unsupported" | "indeterminate";
-  trust: "unchecked";
   signer?: SignerCertificate;
 };
 
-export type VerifyOptions = { password?: string };
+export type VerifyOptions = {
+  password?: string;
+  /** Omit for the bundled store, pass null for embedded certificates only. */
+  trustStore?: TrustStore | null;
+};
 
-export type SignatureResult = IntegrityResult & {
+export type TrustIssue = {
+  code: "store-disabled" | "store-unavailable" | "anchor-missing" | "untrusted-root"
+    | "incomplete-path" | "invalid-certificate" | "not-yet-valid" | "expired"
+    | "signer-is-ca" | "issuer-not-ca" | "key-usage" | "extended-key-usage"
+    | "path-length" | "duplicate-extension" | "unsupported-extension";
+  /** Zero is the signer. Store-level issues have no index. */
+  certificateIndex?: number;
+  extensionOid?: string;
+};
+
+export type PathValidation = {
+  trust: "trusted" | "untrusted" | "indeterminate";
+  evaluatedAt: string;
+  trustIssues: TrustIssue[];
+};
+
+export type SignatureResult = IntegrityResult & PathValidation & {
+  revocation: "unknown";
+  timestamp: "unchecked";
+  trustStore: TrustStoreStatus;
   validity: "invalid" | "indeterminate";
   modifications: "unchecked";
   extraction: "unsupported" | "extracted";
