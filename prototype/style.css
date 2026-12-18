@@ -1,0 +1,16 @@
+* { box-sizing: border-box }
+body { margin: 0; background: #f3f6f5; color: #142f32; font: 1rem/1.5 system-ui, sans-serif }
+main { max-width: 34rem; margin: auto; padding: 1.4rem }
+header { display: flex; align-items: center; justify-content: space-between; font-weight: 800; font-size: 1.4rem; color: #00675d }
+small { font-size: .82rem; font-weight: 600 }
+h1 { margin: 1.5rem 0 .5rem; font-size: 1.8rem }
+p { margin: 0 0 1.25rem; color: #415a5a }
+form, output { display: block; background: white; border: 1px solid #d0ddda; padding: 1.1rem; border-radius: 1rem }
+form p { font-size: .91rem }
+label, button { font-weight: 650 }
+input, select, button { font: inherit; width: 100%; padding: .7rem; border-radius: .55rem; border: 1px solid #8ba6a3; margin: .4rem 0 .75rem }
+button { background: #00675d; color: white; border: none; margin-bottom: 0; cursor: pointer; font-weight: 650 }
+button:disabled { opacity: .55 }
+output { margin-top: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; background: #e3f3ee }
+
+output { background: white }

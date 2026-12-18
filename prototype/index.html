@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>SigPDF · Signature inspection</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header>SigPDF <small>Local prototype</small></header>
+    <h1>Check signed bytes</h1>
+    <p>Check whether the signed bytes match the signature. Certificate trust and document revisions remain unchecked.</p>
+    <form autocomplete="off">
+      <label for="sample">Built-in sample</label>
+      <select id="sample">
+        <option value="original">Original signed PDF</option>
+        <option value="tampered">Tampered copy</option>
+      </select>
+      <p>Both samples use password <strong>synthetic</strong>. The tampered copy changes the page width.</p>
+      <label for="pdf">Or choose a local test PDF</label>
+      <input id="pdf" type="file" accept=".pdf,application/pdf">
+      <p>A selected file replaces the sample. Limit 10 MiB.</p>
+      <label for="password">PDF password</label>
+      <input id="password" type="password" autocomplete="off" placeholder="Optional">
+      <button disabled>Check integrity</button>
+    </form>
+    <output role="status" aria-live="polite">Loading PDF reader…</output>
+  </main>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

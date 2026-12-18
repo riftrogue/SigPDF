@@ -1,0 +1,25 @@
+{
+  "name": "sigpdf",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "phone": "vite build prototype && vite preview prototype --host 127.0.0.1 --port 4173 --strictPort",
+    "typecheck": "tsc --noEmit && tsc -p prototype",
+    "test": "vitest run"
+  },
+  "packageManager": "pnpm@12.29.0",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.29.0",
+      "onFail": "download"
+    }
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "vite": "^8.4.4",
+    "vitest": "^4.1.12",
+    "@sigpdf/engine": "workspace:*"
+  }
+}

@@ -1,0 +1,43 @@
+# SigPDF roadmap
+
+Implement one milestone at a time. Requirement IDs refer to the [SRS](SRS.md). The [architecture](ARCHITECTURE.md) lists provisional technology choices.
+
+## 1. Browser proof of concept (FR-01–03)
+
+- Open a synthetic signed and encrypted PDF representative of the intended e-Aadhaar workflow. Demonstrate missing, incorrect and correct password handling.
+- Extract signature byte ranges, CMS data and available certificates. Verify CMS integrity against the original bytes in a browser and detect a change to signed content.
+- Record parser limitations and any untested compatibility assumptions. Report integrity separately from overall validity.
+
+### Evidence and remaining scope
+
+The user tested both built-in AES-128 encrypted samples in an Android browser over loopback before the public API refactor. Each yielded one `adbe.pkcs7.detached` signature, range `[0 516 8710 804]` and 4096 bytes of padded contents.
+
+| Sample | Signed-byte integrity | Trust | Overall validity |
+| --- | --- | --- | --- |
+| Original | Passed | Unchecked | Indeterminate |
+| Modified page width | Failed | Unchecked | Invalid |
+
+Node tests cover missing and incorrect passwords. Those two browser results were not reported. The synthetic certificate is self-signed. Compatibility with issued documents, other profiles, complete signature discovery and revision analysis remains unproven. See [adapter limitations](ARCHITECTURE.md#signature-discovery-prototype). No release has been tagged.
+
+## 2. Core engine (FR-04–07)
+
+- Validate chains against explicit trust anchors, including documented Indian CCA roots. Evaluate certificate validity and signing-time evidence.
+- Assess coverage, revisions and possible prohibited changes. Expose structured results for each signature and the document.
+- Test that unsupported or incomplete checks are explicit and that missing offline revocation evidence remains unknown.
+
+## 3. Reliability (FR-01–07)
+
+- Test valid, unsigned, encrypted, tampered, malformed and multiple-signature PDFs. Include invalid byte ranges and resource limits.
+- Use synthetic or appropriately authorised private fixtures. Never use real Aadhaar documents as fixtures.
+- Benchmark verification time, memory use and bundle size. Record the test environment and limitations.
+
+## 4. Web and export (FR-08–09)
+
+- Deliver responsive, keyboard-accessible file selection, password entry, preview and results. Run verification in a worker.
+- Confirm verification works offline after initial caching, transmits no document data or passwords and leaves no sensitive inputs in persistent storage.
+- Compare an original download byte for byte with the input. Confirm reports or printable derivatives are separately labelled and make no claim to retain the original signature.
+
+## 5. Release
+
+- Review dependency licences and finalise the project licence.
+- Prepare source, documentation, security reporting guidance and a self-hostable static build for publication. Publication is a separate release action subject to the repository's Git instructions.
