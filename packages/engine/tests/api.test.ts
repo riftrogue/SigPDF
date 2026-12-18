@@ -41,3 +41,15 @@ test("keeps password errors and incomplete discovery distinct", async () => {
   expect(await verifyPdf(new Uint8Array())).toEqual({ status: "open-failed" });
   expect(await verifyPdf(new Uint8Array(maxPdfBytes + 1))).toEqual({ status: "limit-exceeded" });
 });
+
+test.each([1, 8, 516, 8709])("a truncated encrypted sample of %i bytes cannot pass", async size => {
+  const input = sampleBytes(false).slice(0, size);
+  const copy = input.slice();
+  const result = await verifyPdf(input, { password: "synthetic" });
+  expect(input).toEqual(copy);
+  if (result.status === "inspected") {
+    expect(result.signatures.every(item => item.integrity !== "passed")).toBe(true);
+  } else {
+    expect(["open-failed", "discovery-failed", "none-detected"]).toContain(result.status);
+  }
+});

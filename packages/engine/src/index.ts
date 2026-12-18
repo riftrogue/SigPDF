@@ -64,6 +64,7 @@ export async function verifyPdf(
             instant, check.adobeRevocation, archiveCrls);
           result.atTimestamp = { ...historical, ...revocation };
         }
+        if (item.status === "unsupported" && item.issue) result.extractionIssue = item.issue;
         if (item.status === "extracted") {
           const [, , offset, length] = item.byteRange;
           result.details = {

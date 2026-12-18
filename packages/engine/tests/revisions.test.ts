@@ -159,3 +159,19 @@ test("histories beyond the comparison limit produce no partial permission result
   expect(result).toMatchObject({ integrity: "passed", laterUpdates: 9, modificationPermission: "indeterminate" });
   expect(result?.changes).toBeUndefined();
 });
+
+test("two fields pointing to one signature cannot establish two independent signatures", async () => {
+  const bytes = appendUpdate(sampleBytes(false), {
+    3: "/Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 8 0 R] /SigFlags 3 >>",
+    8: "/Type /Annot /Subtype /Widget /FT /Sig /Rect [0 0 0 0] /V 5 0 R",
+  });
+  const signatures = await inspect(bytes);
+  expect(signatures).toHaveLength(2);
+  for (const signature of signatures) {
+    expect(signature).toMatchObject({
+      extraction: "unsupported", extractionIssue: "shared-contents",
+      integrity: "unsupported", trust: "indeterminate", validity: "indeterminate",
+    });
+    expect(signature.signer).toBeUndefined();
+  }
+});

@@ -6,7 +6,7 @@ import { inspectCertificate } from "./inspect.ts";
 
 export type EmbeddedCertificate = { cert: Certificate; bytes: Uint8Array };
 
-const maxCandidates = 16;
+export const maxCandidates = 16;
 const maxDepth = 8;
 const maxAttempts = 32;
 

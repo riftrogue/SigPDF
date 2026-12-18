@@ -1,3 +1,6 @@
+import { fromBER, ObjectIdentifier, OctetString } from "asn1js";
+import { Attribute, ContentInfo, SignedData } from "pkijs";
+import { ecKeys, issue, signedSample } from "./fixtures/chain";
 import { X509Certificate } from "node:crypto";
 import { expect, test } from "vitest";
 import { sampleBytes } from "./fixtures/sample";
@@ -75,3 +78,36 @@ test("reports the CMS node budget without treating exhaustion as a bad signature
     integrity: "indeterminate", cmsLimit: "node-count", timestamp: "unchecked",
   });
 });
+
+test("rejects an oversized CMS certificate set before signer selection", async () => {
+  const bytes = sampleBytes(false);
+  const item = await candidate(bytes);
+  const info = new ContentInfo({ schema: fromBER(item.contents).result });
+  const cms = new SignedData({ schema: info.content });
+  cms.certificates = Array(17).fill(cms.certificates![0]);
+  info.content = cms.toSchema();
+  const contents = new Uint8Array(info.toSchema().toBER(false));
+  const result = await verifyIntegrity(bytes, { ...item, contents });
+  expect(result).toMatchObject({ integrity: "indeterminate", cmsLimit: "certificate-count", chain: { status: "not-built" } });
+  expect(result.signer).toBeUndefined();
+});
+
+test.each(["embedded", "content-type", "message-digest"])(
+  "rejects conflicting %s evidence in a signed detached container", async mode => {
+    const key = await ecKeys();
+    const leaf = await issue(7, "Test", key, "Test", key, false);
+    const pdf = await signedSample(leaf, key, [leaf], true, undefined, async (signer, cms) => {
+      if (mode === "embedded") {
+        cms.encapContentInfo.eContent = new OctetString({ valueHex: Uint8Array.of(1, 2, 3) });
+      } else {
+        signer.signedAttrs!.attributes.push(mode === "content-type"
+          ? new Attribute({ type: "1.2.840.113549.1.9.3", values: [new ObjectIdentifier({ value: "1.2.3" })] })
+          : new Attribute({ type: "1.2.840.113549.1.9.4", values: [new OctetString({ valueHex: new Uint8Array(32) })] }));
+      }
+      await cms.sign(key.privateKey, 0, "SHA-256");
+    });
+    const result = await verifyIntegrity(pdf, await candidate(pdf));
+    expect(result.integrity).toBe("unsupported");
+    expect(result.signer).toBeUndefined();
+  },
+);

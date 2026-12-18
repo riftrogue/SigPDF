@@ -3,7 +3,7 @@ import { ContentInfo, IssuerAndSerialNumber, SignedData, SignedDataVerifyError, 
 import { checkBinding } from "../cms/binding.ts";
 import { buildChain } from "../certificates/chain.ts";
 import { inspectCertificate } from "../certificates/inspect.ts";
-import { embeddedCertificates, supportedAttributes } from "../cms/profile.ts";
+import { embeddedCertificates, exceedsCertificateLimit, supportedAttributes } from "../cms/profile.ts";
 import { digest, signatureAlgorithm } from "../crypto/algorithms.ts";
 import { loadTrustStore, type LoadedStore } from "../trust/store.ts";
 import type { Dss } from "../pdf/dss.ts";
@@ -33,6 +33,7 @@ export async function inspectTimestamp(
     if (attrs.length !== 1 || attrs[0]!.values.length !== 1 || signer.signature.idBlock.isConstructed) return unsupported;
     const info = new ContentInfo({ schema: attrs[0]!.values[0] });
     if (info.contentType !== "1.2.840.113549.1.7.2") return unsupported;
+    if (exceedsCertificateLimit(info)) return unsupported;
     const cms = new SignedData({ schema: info.content });
     const content = cms.encapContentInfo.eContent;
     if (cms.encapContentInfo.eContentType !== tstInfo || !(content instanceof OctetString) ||

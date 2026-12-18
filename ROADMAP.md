@@ -57,6 +57,8 @@ Other issuers, personal documents and phone behavior remain untested in this exe
 
 ## 3. Reliability (FR-01–07)
 
+**First hardening pass (0.0.4).** Synthetic regression tests cover truncated encrypted inputs, shared signature slots, malformed ranges, conflicting CMS attributes, embedded content and certificate and hashing budgets. These checks run after PDF.js opens the file. Parser isolation, cancellation, broader fuzzing, independent sample coverage and browser resource benchmarks remain open.
+
 - Test valid, unsigned, encrypted, tampered, malformed and multiple-signature PDFs. Include invalid byte ranges and resource limits.
 - Use synthetic or appropriately authorised private fixtures. Never use real Aadhaar documents as fixtures.
 - Benchmark verification time, memory use and bundle size. Record the test environment and limitations.

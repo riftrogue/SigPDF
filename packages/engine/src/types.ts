@@ -61,7 +61,7 @@ export type IntegrityResult = TimestampResult & {
   /** Signed ESS reference to the selected certificate, independent of path trust. */
   certificateBinding?: "matched" | "mismatch" | "missing" | "unsupported" | "indeterminate";
   adobeRevocation?: "unchecked" | "evaluated";
-  cmsLimit?: "node-count" | "nesting-depth";
+  cmsLimit?: "node-count" | "nesting-depth" | "certificate-count";
   chain: CertificateChain;
   integrity: "passed" | "failed" | "unsupported" | "indeterminate";
   signer?: SignerCertificate;
@@ -154,6 +154,7 @@ export type SignatureResult = IntegrityResult & PathValidation & RevisionAnalysi
   atTimestamp?: PathValidation & RevocationResult;
   trustStore: TrustStoreStatus;
   extraction: "unsupported" | "extracted";
+  extractionIssue?: "shared-contents";
   details?: {
     byteRange: [0, number, number, number];
     subFilter: string | null;

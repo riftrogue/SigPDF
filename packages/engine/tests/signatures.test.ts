@@ -59,3 +59,45 @@ test("accepts larger padded slots without increasing the aggregate decoded budge
     getSignatures: async () => [{ byteRange: [0, 10, longer.length - 5, 5] }],
   }, longer)).toEqual({ status: "candidates", signatures: [{ status: "unsupported" }] });
 });
+
+test("shared slots remain ambiguous regardless of field order or revision endpoints", async () => {
+  const bytes = Buffer.from("/Contents <ff> /Contents <aa> tail");
+  const slots = [[0, 10, 14, 1], [0, 25, 29, 5], [0, 10, 14, 20], [0, 10, 14, 1]];
+  const getSignatures = async () => slots.map(byteRange => ({ byteRange }));
+  const rejected = { status: "unsupported", issue: "shared-contents" };
+  expect(await discoverSignatures({ getSignatures }, bytes)).toMatchObject({
+    status: "candidates", signatures: [rejected, { status: "extracted" }, rejected, rejected],
+  });
+});
+
+test("a sparse range or unsafe endpoint cannot produce an extracted signature", async () => {
+  const bytes = Buffer.from("/Contents <ff> tail");
+  const ranges = [[0, 10, 14, 5], [0, 10, 14, Number.MAX_SAFE_INTEGER + 1], [0, 10, 14, 0]];
+  delete ranges[0]![3];
+  const getSignatures = async () => ranges.map(byteRange => ({ byteRange }));
+  expect(await discoverSignatures({ getSignatures }, bytes)).toEqual({
+    status: "candidates", signatures: ranges.map(() => ({ status: "unsupported" })),
+  });
+});
+
+test("the cumulative signed-byte budget allows exactly 64 MiB and stops before hashing above it", async () => {
+  const size = 2 * 1024 * 1024;
+  const bytes = Buffer.alloc(size + 5);
+  const fields = Array.from({ length: 32 }, (_, i) => {
+    bytes.write("/Contents <ab>", i * 16);
+    const start = i * 16 + 10;
+    return { byteRange: [0, start, start + 4, size - start] };
+  });
+  const getSignatures = async () => fields;
+  expect((await discoverSignatures({ getSignatures }, bytes)).status).toBe("candidates");
+  fields[31]!.byteRange[3]!++;
+  expect(await discoverSignatures({ getSignatures }, bytes)).toEqual({ status: "limit-exceeded" });
+});
+
+test("too many fields and parser exceptions cannot look like empty discovery", async () => {
+  const bytes = new Uint8Array();
+  expect(await discoverSignatures({ getSignatures: async () => Array(33).fill({}) }, bytes))
+    .toEqual({ status: "limit-exceeded" });
+  expect(await discoverSignatures({ getSignatures: async () => { throw new Error("failed"); } }, bytes))
+    .toEqual({ status: "discovery-failed" });
+});

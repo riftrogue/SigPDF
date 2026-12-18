@@ -7,7 +7,7 @@ export type Candidate = {
   laterUpdates: number | null;
   /** Raw /Contents, including any reserved padding. */
   contents: Uint8Array;
-} | { status: "unsupported" };
+} | { status: "unsupported"; issue?: "shared-contents" };
 
 export type Discovery =
   | { status: "candidates"; signatures: Candidate[] }
@@ -15,16 +15,18 @@ export type Discovery =
 
 const maxSlot = 256 * 1024;
 const maxTotal = 4 * 1024 * 1024;
+// Sequential verification limits peak allocations but still hashes each revision.
+const maxSignedBytes = 64 * 1024 * 1024;
 
 function extract(bytes: Uint8Array, metadata: object, remaining: number): Candidate | "limit-exceeded" {
   const unsupported = { status: "unsupported" } as const;
-  if (!("byteRange" in metadata)) return unsupported;
+  if (!metadata || typeof metadata !== "object" || !("byteRange" in metadata)) return unsupported;
   const range = metadata.byteRange;
-  if (!Array.isArray(range) || range.length !== 4 || !range.every(Number.isSafeInteger)) {
+  if (!Array.isArray(range) || range.length !== 4) {
     return unsupported;
   }
   const [zero, start, end, length] = range;
-  if (zero !== 0 || start <= 0 || end - start < 4 || end - start > 2 * maxSlot + 2 ||
+  if (![zero, start, end, length].every(Number.isSafeInteger) || zero !== 0 || start <= 0 || end - start < 4 || end - start > 2 * maxSlot + 2 ||
       length <= 0 || end > bytes.length - length) return unsupported;
 
   // Encrypted PDFs may yield decrypted garbage via PDF.js getSignatureData.
@@ -61,15 +63,35 @@ export async function discoverSignatures(
   try {
     const metadata = await document.getSignatures();
     // PDF.js can silently skip malformed fields. Never infer "unsigned" here.
-    if (!metadata?.length) return { status: "none-detected" };
+    if (metadata === null) return { status: "none-detected" };
+    if (!Array.isArray(metadata)) return { status: "discovery-failed" };
+    if (!metadata.length) return { status: "none-detected" };
     if (metadata.length > 32) return { status: "limit-exceeded" };
     const signatures: Candidate[] = [];
+    const slots = new Map<number, number>();
     let remaining = maxTotal;
     for (const item of metadata) {
       const candidate = extract(bytes, item, remaining);
       if (candidate === "limit-exceeded") return { status: "limit-exceeded" };
-      if (candidate.status === "extracted") remaining -= candidate.contents.length;
+      if (candidate.status === "extracted") {
+        remaining -= candidate.contents.length;
+        // A single contiguous hex slot cannot independently identify multiple fields.
+        const start = candidate.byteRange[1];
+        const previous = slots.get(start);
+        if (previous !== undefined) {
+          signatures[previous] = { status: "unsupported", issue: "shared-contents" };
+          signatures.push({ status: "unsupported", issue: "shared-contents" });
+          continue;
+        }
+        slots.set(start, signatures.length);
+      }
       signatures.push(candidate);
+    }
+    let budget = maxSignedBytes;
+    for (const item of signatures) {
+      if (item.status !== "extracted") continue;
+      budget -= item.byteRange[1] + item.byteRange[3];
+      if (budget < 0) return { status: "limit-exceeded" };
     }
     return { status: "candidates", signatures };
   } catch {

@@ -10,7 +10,7 @@ import { inspectCertificate } from "../certificates/inspect.ts";
 import type { Candidate } from "../pdf/signatures.ts";
 import type { IntegrityResult } from "../types.ts";
 
-import { dataOid, embeddedCertificates, supportedAttributes } from "./profile.ts";
+import { dataOid, embeddedCertificates, exceedsCertificateLimit, supportedAttributes } from "./profile.ts";
 import { inspectTimestamp, type TimestampContext } from "../timestamps/signature.ts";
 
 /** Check signed spans and assemble an embedded candidate path without deciding trust. */
@@ -41,6 +41,7 @@ export async function verifyIntegrity(
     if (item.contents.subarray(decoded.offset).some(b => b !== 0)) return unknown;
     const info = new ContentInfo({ schema: decoded.result });
     if (info.contentType !== "1.2.840.113549.1.7.2") return unsupported;
+    if (exceedsCertificateLimit(info)) return { ...unknown, cmsLimit: "certificate-count" };
     const cms = new SignedData({ schema: info.content });
     // PKI.js otherwise prefers embedded content over the supplied PDF bytes.
     if (cms.encapContentInfo.eContent !== undefined ||
