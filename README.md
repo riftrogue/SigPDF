@@ -2,7 +2,7 @@
 
 SigPDF is a general-purpose TypeScript engine for checking digital signatures in local PDFs. The initial focus is Indian government and DSC-signed documents. The planned offline-first PWA will process files on the device without uploads, accounts or telemetry.
 
-**Development version 0.0.3.** The engine checks signed bytes and current certificate paths for supported RSA and ECDSA profiles. Coverage, revision, timestamp and revocation checks are incomplete. The engine reports invalid or indeterminate results. Use synthetic documents for local testing.
+**Development version 0.0.4.** The engine checks signed bytes and current certificate paths for supported RSA and ECDSA profiles. Coverage, revision, timestamp and revocation checks are incomplete. The engine reports invalid or indeterminate results. Use synthetic documents for local testing.
 
 ## Repository layout
 

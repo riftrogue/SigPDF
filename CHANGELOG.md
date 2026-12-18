@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.0.4 (development)
+
+- Treat shared signature slots as ambiguous. Limit cumulative signed spans to 64 MiB and reject excessive CMS certificate sets before path processing.
+- Add synthetic regression tests for truncated inputs, malformed ranges, conflicting signed attributes and embedded payloads.
 - Support a limited `ETSI.CAdES.detached` profile with signed SHA-2 certificate references and optional issuer and serial checks. Report certificate mismatches separately.
 - Report signer path and revocation checks at trusted RFC 3161 token times alongside current checks. Require explicit timestamp policies and authority trust and revocation checks at both instants.
 - Check signed Adobe CRL archives offline. Verify issuer signatures over the original bytes and scan current lists one entry at a time.
