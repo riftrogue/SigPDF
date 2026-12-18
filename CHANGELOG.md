@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.0.5 (development)
+
+- Count malformed signature slots against the 4 MiB allocation budget before decoding.
+- Test signed-byte mutations, malformed CMS and ranges, parser limits and worker recovery at the 10 MiB input limit.
 - Run local harness verification in a dedicated worker with cancellation, a 30-second timeout and elapsed time and frame gap measurements.
 - Add synthetic engine benchmarks and a smoke test for the bundled worker.
 
