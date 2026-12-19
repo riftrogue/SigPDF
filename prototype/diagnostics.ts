@@ -30,13 +30,24 @@ export function diagnostics(result: VerificationResult, listCount = 0): string {
       "Chain: " + label(s.chain.status, "anchor-found not-built self-signed-end issuer-missing signature-mismatch ambiguous cycle unsupported indeterminate limit-exceeded"),
       "Trust: " + label(s.trust, "trusted untrusted indeterminate"),
       "Revocation: " + label(s.revocation, "good revoked unknown") +
-        " · " + label(s.revocationReason, "missing path-unresolved limit-exceeded incomplete checked"),
+        " · " + label(s.revocationReason, "missing path-unresolved limit-exceeded incomplete crl-conflict checked"),
       "Timestamp: " + label(s.timestamp, "trusted unchecked absent unsupported failed indeterminate"),
       "Coverage: " + label(s.coverage, "current-file earlier-revision partial indeterminate"),
       "Changes: " + label(s.modifications, "no-later-bytes incremental-update trailing-data indeterminate"),
       "Permission: " + label(s.modificationPermission, "not-applicable indeterminate permitted prohibited"),
-      "Validity: " + label(s.validity, "invalid indeterminate"),
+      "Policy: " + label(s.verificationPolicy, "current-time historical long-term") + " " + label(s.policyVersion, "0.0.9"),
+      "Certificate validity: " + label(s.certificateValidity, "passed failed unknown"),
+      "PDF field binding: " + label(s.pdfBinding, "confirmed unconfirmed") + " · " +
+        label(s.pdfBindingReason, "verified candidate-count extraction revision size-limit classic-structure field widget signature-dictionary ambiguous-objects"),
+      "Validity: " + label(s.validity, "valid invalid indeterminate unsupported"),
     );
+    for (const code of s.failures) lines.push("Failure: " + label(code,
+      "integrity-failed certificate-binding-mismatch certificate-untrusted certificate-revoked modification-prohibited"));
+    for (const code of s.unresolved) lines.push("Unresolved: " + label(code,
+      "extraction-unsupported integrity-unsupported integrity-indeterminate trust-indeterminate coverage-partial coverage-indeterminate " +
+      "permission-indeterminate revocation-unknown pdf-binding-unconfirmed historical-time-unestablished policy-unsupported"));
+    for (const code of s.warnings) lines.push("Warning: " + label(code,
+      "exact-signing-time-unknown timestamp-absent timestamp-failed timestamp-indeterminate timestamp-unchecked timestamp-unsupported"));
     if (s.integrity === "passed" && s.trust === "trusted" && s.chain.status === "anchor-found") {
       for (const [i, cert] of s.chain.certificates.entries()) {
         const role = i ? "CA " + i : "Signer";
@@ -47,10 +58,18 @@ export function diagnostics(result: VerificationResult, listCount = 0): string {
           ", OCSP URI " + (hints.ocspUri ? "yes" : "no") + ", policies " + (hints.policyOids.length ? "present" : "absent"));
       }
     }
+    for (const [i, status] of s.certificateRevocation.entries()) {
+      lines.push("Revocation for " + (i ? "CA " + i : "signer") + ": " + label(status, "good revoked unknown"));
+    }
     const local = s.revocationChecks.filter(check => check.origin === "local");
     for (let index = 0; index < s.chain.certificates.length - 1; index++) {
       const statuses = local.filter(check => check.certificateIndex === index)
         .map(check => label(check.status, "good revoked unknown stale unsupported unverified unrelated"));
+      for (const check of local) {
+        if (check.certificateIndex !== index || !check.crl || check.status !== "stale") continue;
+        lines.push("CRL freshness for " + (index ? "CA " + index : "signer") + ": " +
+          label(check.crl.freshness, "invalid-window future expired publication-overdue age-limit"));
+      }
       if (statuses.length) lines.push("Local CRLs for " + (index ? "CA " + index : "signer") + ": " + statuses.join(", "));
     }
     if (issues.size) lines.push("Trust issues: " + [...issues].join(", "));

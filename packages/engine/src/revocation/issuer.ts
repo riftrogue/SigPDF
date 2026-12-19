@@ -1,11 +1,13 @@
 import { BitString, Constructed, fromDER, GeneralizedTime, Integer, OctetString, Primitive } from "asn1js";
 import {
-  AuthorityKeyIdentifier, BasicOCSPResponse, CertID, getCrypto, OCSPResponse, RelativeDistinguishedNames,
+  CryptoEngine, CRLDistributionPoints, AuthorityKeyIdentifier, BasicOCSPResponse, CertID, getCrypto, OCSPResponse, RelativeDistinguishedNames,
   type Certificate, type CertificateRevocationList, type OtherRevocationInfoFormat,
 } from "pkijs";
 import { permitsOcsp } from "../trust/validate.ts";
 import { digest, signatureAlgorithm, supportedLink } from "../crypto/algorithms.ts";
 import type { RevocationCheck } from "../types.ts";
+
+import { freshness, type Observation, type Schedule } from "./freshness.ts";
 
 type Status = RevocationCheck["status"];
 
@@ -22,9 +24,9 @@ function allows(issuer: Certificate, mask: number) {
   return bits instanceof BitString && !!((bits.valueBlock.valueHexView[0] ?? 0) & mask);
 }
 
-export async function checkCrl(
-  crl: CertificateRevocationList, subject: Certificate, issuer: Certificate, now: Date,
-  scan?: () => Status, maxAgeHours = 168,
+export async function authenticateCrl(
+  crl: CertificateRevocationList, issuer: Certificate, now: Date,
+  rule: Schedule | number, observation: Observation,
 ): Promise<Status> {
   if (!crl.issuer.isEqual(issuer.subject.valueBeforeDecode)) return "unrelated";
   const extensions = crl.crlExtensions?.extensions ?? [];
@@ -32,7 +34,6 @@ export async function checkCrl(
   if (crl.version !== 1 || extensions.length !== 2 || extensions.some(ext => ext.critical) ||
       !extensions.some(ext => ext.extnID === "2.5.29.35") ||
       !extensions.some(ext => ext.extnID === "2.5.29.20") ||
-      subject.extensions?.some(ext => ext.extnID === "2.5.29.46") ||
       crl.revokedCertificates?.some(entry => entry.crlEntryExtensions)) return "unsupported";
   const number = extensions.find(ext => ext.extnID === "2.5.29.20")!.parsedValue;
   if (!(number instanceof Integer) || number.valueBlock.valueHexView.length > 20 ||
@@ -40,8 +41,14 @@ export async function checkCrl(
   const key = issuer.extensions?.find(ext => ext.extnID === "2.5.29.14")?.parsedValue;
   const authority = extensions.find(ext => ext.extnID === "2.5.29.35")!.parsedValue;
   if (!(key instanceof OctetString) || !key.valueBlock.valueHexView.length ||
-      !(authority instanceof AuthorityKeyIdentifier) || !authority.keyIdentifier ||
-      authority.authorityCertIssuer || authority.authorityCertSerialNumber) return "unsupported";
+      !(authority instanceof AuthorityKeyIdentifier) || !authority.keyIdentifier) return "unsupported";
+  if (authority.authorityCertIssuer || authority.authorityCertSerialNumber) {
+    const names = authority.authorityCertIssuer;
+    if (names?.length !== 1 || names[0]?.type !== 4 ||
+        !(names[0].value instanceof RelativeDistinguishedNames) ||
+        !names[0].value.isEqual(issuer.issuer.valueBeforeDecode) ||
+        !authority.authorityCertSerialNumber?.isEqual(issuer.serialNumber)) return "unsupported";
+  }
   if (!authority.keyIdentifier.isEqual(key)) return "unrelated";
   if (!allows(issuer, 0x02) || !crl.signature.isEqual(crl.signatureAlgorithm) ||
       crl.signatureValue.valueBlock.unusedBits ||
@@ -49,7 +56,35 @@ export async function checkCrl(
         crl.signatureValue.valueBlock.valueHexView) ||
       !await crl.verify({ issuerCertificate: issuer })) return "unverified";
   const start = crl.thisUpdate.value;
-  if (!current(start, crl.nextUpdate?.value, now, issuer, maxAgeHours)) return "stale";
+  if (!(issuer.notBefore.value <= start && start <= issuer.notAfter.value)) return "unverified";
+  const end = crl.nextUpdate?.value;
+  const engine = getCrypto(true);
+  if (!(engine instanceof CryptoEngine)) return "unverified";
+  const hash = await engine.digest("SHA-256", new Uint8Array(crl.tbsView));
+  observation.crl = {
+    number: number.toBigInt().toString(), thisUpdate: start.toISOString(), nextUpdate: end?.toISOString() ?? null,
+    tbsDigest: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join(""),
+    freshness: freshness(start, end, now, rule),
+  };
+  return observation.crl.freshness === "fresh" ? "good" : "stale";
+}
+
+export async function checkCrl(
+  crl: CertificateRevocationList, subject: Certificate, issuer: Certificate, now: Date,
+  scan?: () => Status, rule: Schedule | number = 168, observation: Observation = {},
+): Promise<Status> {
+  if (!crl.issuer.isEqual(issuer.subject.valueBeforeDecode)) return "unrelated";
+  if (!subject.issuer.isEqual(issuer.subject)) return "unrelated";
+  // Unpartitioned issuer-wide CRLs only. Never dereference a distribution point.
+  const points = subject.extensions?.find(ext => ext.extnID === "2.5.29.31");
+  if (subject.extensions?.some(ext => ext.extnID === "2.5.29.46") ||
+      (points && (!(points.parsedValue instanceof CRLDistributionPoints) ||
+        !points.parsedValue.distributionPoints.length ||
+        points.parsedValue.distributionPoints.some(p => p.reasons || p.cRLIssuer ||
+          !Array.isArray(p.distributionPoint) || !p.distributionPoint.length)))) return "unsupported";
+  const state = await authenticateCrl(crl, issuer, now, rule, observation);
+  if (state !== "good") return state;
+  const start = crl.thisUpdate.value;
   if (scan) return scan();
   const entries = crl.revokedCertificates?.filter(e => e.userCertificate.isEqual(subject.serialNumber)) ?? [];
   if (entries.length > 1) return "unsupported";
@@ -86,7 +121,7 @@ export async function checkOcsp(
   const expected = new CertID();
   await expected.createForCertificate(subject, { issuerCertificate: issuer, hashAlgorithm: hash.name });
   // PKI.js hashes the issuer subject. Require the exact issuer name encoded in the target.
-  if (!subject.issuer.isEqual(issuer.subject.valueBeforeDecode)) return "unsupported";
+  if (!subject.issuer.isEqual(issuer.subject)) return "unsupported";
   if (!expected.isEqual(single.certID)) return "unrelated";
   const responder = data.responderID;
   let signer = issuer;

@@ -15,7 +15,7 @@ test.each([
     document: { validity: "invalid", invalidSignatureIndices: [0], unresolvedSignatureIndices: [0] },
     signatures: [{
       failures: changed ? ["integrity-failed", "certificate-untrusted"] : ["certificate-untrusted"],
-      unresolved: ["revocation-unknown", "timestamp-absent"],
+      unresolved: ["revocation-unknown"], warnings: ["timestamp-absent"],
       integrity, validity: "invalid", trust: "untrusted", modifications: "no-later-bytes", coverage: "current-file",
       trustIssues: [{ code: "untrusted-root", certificateIndex: 0 }],
       signer: { commonName: "sigPDF synthetic test" },

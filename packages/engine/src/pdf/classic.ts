@@ -1,5 +1,6 @@
 // Restricted PDF subset for comparing small classic revisions.
 // Never scan for object names inside strings or silently recover malformed data.
+export const maxSectionBytes = 512 * 1024;
 export type Value = string | Value[] | Dict;
 export type Dict = { [key: string]: Value };
 export type Section = {
@@ -26,7 +27,7 @@ export function reference(value: Value | undefined): string {
 }
 
 export function readSection(bytes: Uint8Array, begin: number, end: number, gap?: number, allowFollowing = false): Section {
-  requireValue(end > begin && end - begin <= 512 * 1024);
+  requireValue(end > begin && end - begin <= maxSectionBytes);
   let text = "";
   for (let i = begin; i < end; i += 8192) {
     text += String.fromCharCode(...bytes.subarray(i, Math.min(i + 8192, end)));

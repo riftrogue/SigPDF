@@ -82,7 +82,7 @@ test.each(["direct", "missing", "unsigned", "duplicate", "multiple", "legacy", "
   "cannot pass an unsupported CAdES reference for %s", async mode => {
     expect(await inspect(mode)).toMatchObject({
       certificateBinding: ["direct", "missing", "unsigned"].includes(mode) ? "missing" : "unsupported",
-      integrity: "unsupported", validity: "indeterminate",
+      integrity: "unsupported", validity: "unsupported",
     });
   },
 );

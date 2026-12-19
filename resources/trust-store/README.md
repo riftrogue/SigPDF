@@ -29,7 +29,7 @@ The generator runs offline. The runtime ships the DER bytes in the engine module
 
 ## Optional offline revocation lists
 
-Run `corepack pnpm refresh:crls` explicitly before building the phone harness. This maintenance command contacts the fixed public sources below over HTTPS without using any PDF, extracted URLs or certificate serial numbers from users. It verifies pinned issuer certificates and list signatures and requires the issuer's update interval to include the device time. A failure leaves the previous local snapshot in place. The command provides no rollback protection against replay of an older, still-current signed list.
+Run `corepack pnpm refresh:crls` explicitly before building the phone harness. This maintenance command contacts the fixed public sources below over HTTPS without using any PDF, extracted URLs or certificate serial numbers from users. It verifies pinned issuer certificates and list signatures and requires the issuer's update interval to include the device time. A failure leaves the previous local snapshot in place. The command reauthenticates the previous snapshot and rejects decreasing numbers, reversed issuance dates and changed signed contents under an existing number. This assumes the same source order. A deleted or replaced snapshot loses that history. There is no durable anti-rollback store.
 
 The build embeds the ignored `local-crls.json` snapshot if present. A clean checkout starts with zero lists. Rebuild after refreshing. Verification rechecks each list against the actual trusted path and current clock. Issuer pins in the refresh script cannot authorize a document signer. Refreshing does not change the trust store.
 
@@ -37,7 +37,7 @@ The order below matches phone diagnostics. Manual files follow in selection orde
 
 | Issuer profile | thisUpdate UTC | nextUpdate UTC | Maximum local age |
 | --- | --- | --- | --- |
-| [cca-india-2022](https://cca.gov.in/root_certificate.html) | Dec 9 | Jan 15 2027 | 168 h |
+| [cca-india-2022](https://cca.gov.in/root_certificate.html) | Dec 9 | Jan 15 2027 | 720 h with earlier issuance deadline |
 | [capricorn-ca-2022](https://www.certificate.digital/digital-repository/) | Dec 19 | Dec 27 | 24 h |
 | [capricorn-document-signer-2022](https://www.certificate.digital/digital-repository/) | Dec 19 | Dec 27 | 24 h |
 | [signx-ca-2022](https://www.signxca.com/repository/crl/) | Aug 31 | Aug 31 2027 | 168 h |
@@ -45,7 +45,7 @@ The order below matches phone diagnostics. Manual files follow in selection orde
 | [ncode-ca-2022](https://www.ncodesolutions.com/repository/ncodeca22.crl) | Dec 18 | Dec 25 | 24 h |
 | [ncode-dsc-2022](https://www.ncodesolutions.com/repository/ncodeca22subca1.crl) | Dec 19 | Dec 26 | 24 h |
 
-The age caps are conservative SigPDF choices. Section 4.9.7 describes weekly publication for [RCAI](https://cca.gov.in/sites/files/pdf/root-CA/RCAI-INDIA-CPS-VER-4.5.pdf#page=25) and daily publication for [Capricorn](https://www.certificate.digital/repository/cps-v4.1.0.pdf#page=29) and [(n)Code](https://www.ncodesolutions.com/PDF/CPS/06_CPS-Ver-4-1-1.pdf#page=28). Keep the seven-day default for SignX pending review. The signed nextUpdate always takes precedence if earlier. Recheck publication policies during issuer maintenance. The root and SignX CA lists were stale at inspection.
+The age caps are conservative SigPDF choices. [RCAI CPS 4.6 §§4.9.7–8](https://cca.gov.in/sites/files/pdf/root-CA/RCAICPS.pdf#page=25) describes publication every 30 days and issuance at least every seven days. Until clarified, use the earlier issuance deadline plus five minutes of clock tolerance and an absolute 30-day local limit. The observed 37-day signed interval alone cannot resolve that discrepancy. The 24-hour caps reflect daily publication for [Capricorn](https://www.certificate.digital/repository/cps-v4.1.0.pdf#page=29) and [(n)Code](https://www.ncodesolutions.com/PDF/CPS/06_CPS-Ver-4-1-1.pdf#page=28). Keep the seven-day default for SignX pending review. The signed nextUpdate always takes precedence if earlier. Recheck publication policies during issuer maintenance. On December 19 the official endpoints returned CCA 318 (December 9 06:58:47 UTC through January 15 06:58:47 UTC), (n)Code 1713 and DSC 10308. All three passed issuer, signature, key identifier and complete-list checks. CCA 318 passed for the public (n)Code CA as of issuance but was publication-overdue at inspection. List 1713 passed for its public DSC sub-CA. A personal signer was unavailable for a new serial check. SignX CA 14 exceeded its age limit and encodes an empty revokedCertificates sequence. The refresh preserves that signed list with a warning. The engine cannot use this encoding to establish good status.
 
 ### Public certificate provenance
 

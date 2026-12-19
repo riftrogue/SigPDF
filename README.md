@@ -2,7 +2,7 @@
 
 SigPDF is a general-purpose TypeScript engine for checking digital signatures in local PDFs. The initial focus is Indian government and DSC-signed documents. The planned offline-first PWA will process files on the device without uploads, accounts or telemetry.
 
-**Development version 0.0.8.** The engine checks signed bytes and current certificate paths for supported RSA and ECDSA profiles. Coverage, revision, timestamp and revocation checks are incomplete. The engine reports invalid or indeterminate results. Use synthetic documents for local testing.
+**Development version 0.0.9.** The engine checks signed bytes and current certificate paths for supported RSA and ECDSA profiles. Coverage, revision, timestamp and revocation checks are incomplete. A positive verdict applies only to the narrow supported verification policy. Use synthetic documents for local testing.
 
 ## Repository layout
 
@@ -67,7 +67,7 @@ Pass a `Uint8Array` up to 10 MiB. Omit the options for unencrypted input. In a V
 
 An inspection can return `password-required`, `incorrect-password`, `open-failed`, `discovery-failed`, `limit-exceeded` or `none-detected`. None establishes that the PDF is unsigned.
 
-For inspected documents, `result.document.validity` is `invalid` if any signature fails and `indeterminate` otherwise. Both index lists refer to zero-based positions in `result.signatures`. A signature can have both conclusive `failures` and `unresolved` checks. See the [decision rules](ARCHITECTURE.md#verification-decisions) for how to interpret the codes.
+For inspected documents, `result.document.validity` is `invalid` if any signature fails, then `unsupported` for unsupported profiles, then `indeterminate` for unresolved requirements. Only a nonempty set of passing signatures can be `valid`. Both index lists refer to zero-based positions in `result.signatures`. A signature can have both conclusive `failures` and `unresolved` checks. See the [decision rules](ARCHITECTURE.md#verification-decisions) for how to interpret the codes.
 
 The engine recognizes `adbe.pkcs7.detached` and a limited [`ETSI.CAdES.detached` profile](ARCHITECTURE.md#detached-cades-certificate-binding). For CAdES, `signature.certificateBinding` reports whether the signed reference matches the selected certificate. A match alone establishes neither trust nor full PAdES compliance.
 
@@ -83,7 +83,7 @@ For offline issuer lists, pass `verifyPdf(bytes, { password, issuerCrls: [signer
 
 For [supported signature timestamps](ARCHITECTURE.md#signature-timestamp-prototype), pass a separate `timestampTrustStore` to evaluate the timestamp authority. Set `timestampPolicyOids` to the exact policy OIDs your application accepts. Both settings default to empty. Never populate them from PDF contents.
 
-`timestampEvidence` reports the token time, policy approval and authority checks. A trusted token establishes that the signature existed by that time. When signed-byte integrity also passes, `signature.atTimestamp` reports the document signer’s certificate path and revocation checks at the token time. The top-level checks still describe today. A historical pass cannot override a current failure.
+`timestampEvidence` reports the token time, policy approval and authority checks. A trusted token establishes that the signature existed by that time. When signed-byte integrity also passes, `signature.atTimestamp` reports the document signer’s certificate path and revocation checks at the token time. The top-level checks still describe today. Set `verifyPdf(bytes, { policy: "historical" })` to evaluate at the trusted token instant using the configured anchors. The default `current-time` policy warns about absent timestamps. The reserved `long-term` policy is unsupported. See `verificationPolicy`, `policyVersion`, `policyTime`, `certificateValidity`, `certificateRevocation`, `pdfBinding` and `warnings`. A positive verdict requires a single signature with confirmed classic PDF field binding. It provides no assertion about UIDAI authorization or the exact signing time.
 
 Each signature reports `coverage`, `modifications`, `laterUpdates` and `modificationPermission`. Coverage describes declared ranges. A passing integrity check can coexist with later edits, including a replacement page. A limited [permission check](ARCHITECTURE.md#modification-permission-prototype) compares simple text fills and selected page edits with signed restrictions. When available, `changes` lists object edits by update. Selected page edits can violate signed restrictions even in encrypted files. Encrypted form fills remain unresolved. See [revision limits](ARCHITECTURE.md#initial-revision-analysis).
 
@@ -103,7 +103,7 @@ See the [public Gazette compatibility observations](ROADMAP.md#public-gazette-co
 | `untrusted` | A required path check failed, such as expiry or an unconfigured self-signed endpoint. |
 | `indeterminate` | No failure was established and a required check remains unresolved. |
 
-Trust is relative to the configured store and the [limited path policy](ARCHITECTURE.md#current-time-certificate-path-validation). Revocation remains unknown without sufficient verified evidence. The engine cannot establish signing-time validity or full PDF validity. The default root still awaits out-of-band confirmation.
+Trust is relative to the configured store and the [limited path policy](ARCHITECTURE.md#current-time-certificate-path-validation). Revocation remains unknown without sufficient verified evidence. The engine cannot establish the exact signing time or full PDF conformance. The default root still awaits out-of-band confirmation.
 
 ## Project references
 

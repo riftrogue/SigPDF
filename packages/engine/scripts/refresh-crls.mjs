@@ -2,12 +2,14 @@
 import { get } from "node:https";
 import { rootCertificates } from "node:tls";
 import { X509Certificate } from "node:crypto";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { fromDER } from "asn1js";
 import { Certificate } from "pkijs";
 
 import { issuers } from "../src/trust/issuers.ts";
-import { parseDirectCrl } from "../src/revocation/archive.ts";
+import { authenticateCrl } from "../src/revocation/issuer.ts";
+import { progresses } from "../src/revocation/freshness.ts";
+import { parseDirectCrl, scanEntries } from "../src/revocation/archive.ts";
 
 const directory = new URL("../../../resources/trust-store/", import.meta.url);
 const [root] = JSON.parse(readFileSync(new URL("manifest.json", directory))).anchors;
@@ -83,6 +85,21 @@ function decode(bytes) {
   return result;
 }
 
+const snapshot = new URL("local-crls.json", directory);
+const saved = existsSync(snapshot) ? JSON.parse(readFileSync(snapshot, "utf8")) : [];
+const now = new Date();
+async function inspect(bytes, issuer, profile) {
+  const parsed = parseDirectCrl(bytes);
+  const info = {};
+  if (!parsed) throw new Error("Malformed list");
+  await authenticateCrl(parsed.crl, issuer, now, profile, info);
+  const { list, crl } = parsed;
+  if (list && list.body === list.end) console.warn(profile.id, "empty sequence remains unsupported for status");
+  if (!info.crl || (list && list.body !== list.end && scanEntries(bytes.subarray(list.body, list.end), undefined,
+      crl.thisUpdate.value, 16384) !== "good")) throw new Error("Unsupported or unverified list for " + profile.id);
+  return info.crl;
+}
+
 const certificates = new Map();
 const lists = [];
 for (const source of sources) {
@@ -96,16 +113,13 @@ for (const source of sources) {
   }
   const issuer = new Certificate({ schema: decode(cert.raw) });
   const bytes = await download(source.crl);
-  const list = parseDirectCrl(bytes)?.crl;
-  if (!list || !list.issuer.isEqual(issuer.subject.valueBeforeDecode) || !await list.verify({ issuerCertificate: issuer })) {
-    throw new Error("CRL signature check failed for " + source.id);
+  const next = await inspect(bytes, issuer, profile);
+  if (["invalid-window", "future", "expired"].includes(next.freshness)) throw new Error("Outside issuer interval for " + source.id);
+  const prior = saved[lists.length];
+  if (prior !== undefined && !progresses(await inspect(Buffer.from(prior, "base64"), issuer, profile), next)) {
+    throw new Error("Rollback or inconsistent CRL number for " + source.id);
   }
-  const start = list.thisUpdate.value;
-  const end = list.nextUpdate?.value;
-  if (!end || !(start <= new Date() && new Date() < end)) throw new Error("Outside issuer interval for " + source.id);
-  // Preserve the signed list even when the engine's shorter freshness cap makes it stale.
-  console.log(source.id, start.toISOString(), end.toISOString(),
-    Date.now() - start.getTime() > profile.maxAgeHours * 3600000 ? "stale under local policy" : "within age limit");
+  console.log(source.id, next.number, next.thisUpdate, next.nextUpdate, next.freshness);
   lists.push(bytes.toString("base64"));
   certificates.set(source.id, cert);
 }

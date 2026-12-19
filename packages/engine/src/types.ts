@@ -68,8 +68,11 @@ export type IntegrityResult = TimestampResult & {
   signer?: SignerCertificate;
 };
 
+export type VerificationPolicy = "current-time" | "historical" | "long-term";
+
 export type VerifyOptions = {
-  /** Complete DER CRLs for the current document signer path. Never used as trust anchors. */
+  policy?: VerificationPolicy;
+  /** Complete DER CRLs for the document signer path. Never used as trust anchors. */
   issuerCrls?: readonly Uint8Array[];
   password?: string;
   /** Explicit TSA anchors only. Disabled by default. */
@@ -116,6 +119,8 @@ export type RevisionAnalysis = {
 };
 
 export type RevocationCheck = {
+  crl?: { number: string; thisUpdate: string; nextUpdate: string | null; tbsDigest: string;
+    freshness: "fresh" | "invalid-window" | "future" | "expired" | "publication-overdue" | "age-limit" };
   certificateIndex: number;
   origin: "cms" | "dss" | "adobe" | "local";
   source: "ocsp" | "crl" | "other";
@@ -125,7 +130,9 @@ export type RevocationCheck = {
 export type RevocationResult = {
   dssStatus: "absent" | "extracted" | "unsupported" | "partial";
   revocation: "unknown" | "good" | "revoked";
-  revocationReason: "missing" | "path-unresolved" | "limit-exceeded" | "incomplete" | "checked";
+  revocationReason: "missing" | "path-unresolved" | "limit-exceeded" | "incomplete" | "crl-conflict" | "checked";
+  /** Indexed in signer-first order. Excludes the configured trust anchor. */
+  certificateRevocation: ("unknown" | "good" | "revoked")[];
   revocationChecks: RevocationCheck[];
 };
 
@@ -136,11 +143,22 @@ export type UnresolvedCheck =
   | "extraction-unsupported" | "integrity-unsupported" | "integrity-indeterminate"
   | "trust-indeterminate" | "coverage-partial" | "coverage-indeterminate"
   | "permission-indeterminate" | "revocation-unknown"
+  | "pdf-binding-unconfirmed" | "historical-time-unestablished" | "policy-unsupported";
+
+export type VerificationWarning =
   | "exact-signing-time-unknown"
   | `timestamp-${Exclude<TimestampResult["timestamp"], "trusted">}`;
 
 export type SignatureDecision = {
-  validity: "invalid" | "indeterminate";
+  verificationPolicy: VerificationPolicy;
+  policyVersion: "0.0.9";
+  policyTime: string | null;
+  certificateValidity: "passed" | "failed" | "unknown";
+  pdfBinding: "confirmed" | "unconfirmed";
+  pdfBindingReason: "verified" | "candidate-count" | "extraction" | "revision" | "size-limit"
+    | "classic-structure" | "field" | "widget" | "signature-dictionary" | "ambiguous-objects";
+  warnings: VerificationWarning[];
+  validity: "valid" | "invalid" | "indeterminate" | "unsupported";
   failures: SignatureFailure[];
   unresolved: UnresolvedCheck[];
 };

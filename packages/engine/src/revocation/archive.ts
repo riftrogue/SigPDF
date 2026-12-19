@@ -1,3 +1,4 @@
+import type { Observation, Schedule } from "./freshness.ts";
 import { fromDER, Integer, Sequence, ObjectIdentifier, OctetString, Enumerated, GeneralizedTime } from "asn1js";
 import { CertificateRevocationList, RevokedCertificate, type Certificate } from "pkijs";
 import { framing } from "../cms/archive.ts";
@@ -36,7 +37,7 @@ function supportedEntryExtensions(value: unknown): boolean {
 }
 
 // Retain one entry at a time. Never conclude absence from a partial scan.
-function scanEntries(bytes: Uint8Array, subject: Certificate, start: Date, maxEntries: number): Status {
+export function scanEntries(bytes: Uint8Array, subject: Certificate | undefined, start: Date, maxEntries: number): Status {
   const { span } = framing(bytes);
   let count = 0;
   let revoked = false;
@@ -53,7 +54,7 @@ function scanEntries(bytes: Uint8Array, subject: Certificate, start: Date, maxEn
         (serial.valueBlock.valueHexView[0]! & 128)) return "unsupported";
     const parsed = new RevokedCertificate({ schema });
     if (!(parsed.revocationDate.value <= start)) return "unknown";
-    if (serial.isEqual(subject.serialNumber)) {
+    if (subject && serial.isEqual(subject.serialNumber)) {
       if (revoked) return "unsupported";
       revoked = true;
     }
@@ -61,7 +62,7 @@ function scanEntries(bytes: Uint8Array, subject: Certificate, start: Date, maxEn
   }
   if (!count) return "unsupported";
   if (revoked) return "revoked";
-  return start >= subject.notBefore.value ? "good" : "unknown";
+  return !subject || start >= subject.notBefore.value ? "good" : "unknown";
 }
 
 /** Decode bounded metadata separately from the potentially large revokedCertificates list. */
@@ -93,9 +94,9 @@ export function readArchiveCrl(bytes: Uint8Array, maxEntries = 8192) {
   const parsed = parseDirectCrl(bytes);
   if (!parsed) return;
   const { crl, list } = parsed;
-  return (subject: Certificate, issuer: Certificate, now: Date, maxAgeHours = 168) =>
+  return (subject: Certificate, issuer: Certificate, now: Date, rule: Schedule | number = 168, observation?: Observation) =>
     checkCrl(crl, subject, issuer, now, list ?
-      () => scanEntries(bytes.subarray(list.body, list.end), subject, crl.thisUpdate.value, maxEntries) : undefined, maxAgeHours);
+      () => scanEntries(bytes.subarray(list.body, list.end), subject, crl.thisUpdate.value, maxEntries) : undefined, rule, observation);
 }
 
 export type CrlReader = ReturnType<typeof readArchiveCrl>;

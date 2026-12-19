@@ -2,7 +2,7 @@ import { X509Certificate } from "node:crypto";
 import { expect, test, vi } from "vitest";
 import { BitString, Constructed, Enumerated, GeneralizedTime, Integer, OctetString, Primitive, Sequence } from "asn1js";
 import {
-  Attribute, AuthorityKeyIdentifier, BasicOCSPResponse, CertificateRevocationList, CertID, Extension,
+  CRLDistributionPoints, DistributionPoint, GeneralName, Attribute, AuthorityKeyIdentifier, BasicOCSPResponse, CertificateRevocationList, CertID, Extension,
   Extensions, ExtKeyUsage, OCSPResponse, OtherRevocationInfoFormat, ResponseBytes, ResponseData,
   RevokedCertificate, SingleResponse, Time, type Certificate,
 } from "pkijs";
@@ -15,7 +15,7 @@ const extension = (extnID: string, extnValue: ArrayBuffer) => new Extension({ ex
 
 async function evidence(source: string, mode: string, issuer: Certificate, subject: Certificate, key: CryptoKeyPair, issuerId = keyIdentifier) {
   const now = Math.floor(Date.now() / 1000) * 1000;
-  const age = mode === "old" ? 9 * 86400000 : mode === "boundary" ? 7 * 86400000 : 60000;
+  const age = mode === "future" ? -30000 : mode === "old" ? 9 * 86400000 : mode === "boundary" ? 7 * 86400000 : 60000;
   const start = new Date(now - age);
   const end = new Date(now + (mode === "expired" ? -10000 : 60000));
   const signingKey = mode === "forged" ? await ecKeys() : key;
@@ -31,6 +31,11 @@ async function evidence(source: string, mode: string, issuer: Certificate, subje
         }).toSchema().toBER(false)),
       ] }),
     });
+    if (mode === "wrong-issuer") crl.issuer = subject.subject;
+    if (mode === "partition" || mode === "delta") {
+      crl.crlExtensions!.extensions.push(extension(mode === "partition" ? "2.5.29.28" : "2.5.29.27",
+        mode === "partition" ? new Sequence().toBER(false) : new Integer({ value: 4 }).toBER(false)));
+    }
     if (mode === "revoked") crl.revokedCertificates = [new RevokedCertificate({
       userCertificate: subject.serialNumber, revocationDate: new Time({ value: start }),
     })];
@@ -90,6 +95,15 @@ async function inspect(source: string, mode: string, dss = false) {
   }
   const key = await ecKeys();
   const leaf = await issue(3, "Signer", key, nested ? "CA" : "Root", issuerKey, false);
+  if (mode === "direct-point" || mode === "alternate-issuer") {
+    const uri = new GeneralName({ type: 6, value: "https://invalid.invalid/list" });
+    const point = new DistributionPoint({
+      distributionPoint: [uri], ...(mode === "alternate-issuer" && { cRLIssuer: [uri] }),
+    });
+    const points = new CRLDistributionPoints({ distributionPoints: [point] });
+    leaf.extensions!.push(extension("2.5.29.31", points.toSchema().toBER(false)));
+    await leaf.sign(issuerKey.privateKey, "SHA-256");
+  }
   const issuerCrls: Uint8Array[] = [];
   const pdf = dss ? await withDss(leaf, key, source, mode, root, rootKey) :
     await signedSample(leaf, key, nested ? [leaf, issuer] : [leaf], true, undefined, async (_, cms) => {
@@ -100,6 +114,10 @@ async function inspect(source: string, mode: string, dss = false) {
         if (mode === "complete" || mode === "root-only") {
           const parent = await evidence("crl", "good", root, issuer, rootKey);
           issuerCrls.push(new Uint8Array(parent.toSchema().toBER(false)));
+        }
+        if (mode === "reuse") {
+          const other = await evidence("crl", "expired", issuer, leaf, issuerKey);
+          issuerCrls.push(new Uint8Array(other.toSchema().toBER(false)));
         }
         if (mode === "malformed") issuerCrls.push(Uint8Array.of(48, 12));
         if (mode === "conflict") cms.crls = [await evidence("crl", "revoked", issuer, leaf, issuerKey)];
@@ -141,7 +159,7 @@ for (const source of ["ocsp", "crl"]) {
     ["expired", "stale", "unknown"], ["old", "stale", "unknown"], ["forged", "unverified", "unknown"],
   ])(source + " %s", async (mode, status, revocation) => {
     expect(await inspect(source, mode)).toMatchObject({
-      trust: "trusted", revocation, validity: revocation === "revoked" ? "invalid" : "indeterminate",
+      trust: "trusted", revocation, validity: revocation === "revoked" ? "invalid" : revocation === "good" ? "valid" : "indeterminate",
       revocationChecks: [{ certificateIndex: 0, source, status }],
     });
   });
@@ -254,7 +272,7 @@ test.each([
 ])("Adobe archive %s requires independent issuer evidence", async (mode, status, revocation) => {
   expect(await inspect("adobe", mode)).toMatchObject({
     integrity: "passed", trust: "trusted", adobeRevocation: "evaluated", revocation,
-    validity: revocation === "revoked" ? "invalid" : "indeterminate",
+    validity: revocation === "revoked" ? "invalid" : revocation === "good" ? "valid" : "indeterminate",
     revocationChecks: [{ origin: "adobe", source: "crl", status }],
   });
 });
@@ -281,7 +299,7 @@ test("a trusted current path without status evidence or a timestamp stays unreso
   expect(await inspect("crl", "missing")).toMatchObject({
     integrity: "passed", trust: "trusted", coverage: "current-file", modifications: "no-later-bytes",
     revocation: "unknown", revocationReason: "missing", timestamp: "absent",
-    validity: "indeterminate", failures: [], unresolved: ["revocation-unknown", "timestamp-absent"],
+    validity: "indeterminate", failures: [], unresolved: ["revocation-unknown"], warnings: ["timestamp-absent"],
   });
 });
 
@@ -289,9 +307,10 @@ test.each([
   ["good", "good", "good"], ["revoked", "revoked", "revoked"],
   ["old", "stale", "unknown"], ["forged", "unverified", "unknown"],
   ["other-key", "unrelated", "unknown"], ["key-usage", "unverified", "unknown"],
+  ["wrong-issuer", "unrelated", "unknown"], ["direct-point", "good", "good"],
 ])("local CRL checks issuer, freshness and status for %s", async (mode, status, revocation) => {
   expect(await inspect("local", mode)).toMatchObject({
-    trust: "trusted", revocation, validity: revocation === "revoked" ? "invalid" : "indeterminate",
+    trust: "trusted", revocation, validity: revocation === "revoked" ? "invalid" : revocation === "good" ? "valid" : "indeterminate",
     revocationChecks: [{ certificateIndex: 0, origin: "local", source: "crl", status }],
   });
 });
@@ -302,9 +321,12 @@ test("local lists require a trusted path and coverage of every non-root certific
   });
   expect(await inspect("local", "partial")).toMatchObject({ revocation: "unknown" });
   expect(await inspect("local", "root-only")).toMatchObject({
-    revocation: "unknown", revocationChecks: [{ status: "unrelated" }, { status: "good" }],
+    revocation: "unknown", certificateRevocation: ["unknown", "good"], revocationChecks: [{ status: "unrelated" }, { status: "good" }],
   });
-  expect(await inspect("local", "complete")).toMatchObject({ revocation: "good" });
+  expect(await inspect("local", "complete")).toMatchObject({
+    revocation: "good", certificateRevocation: ["good", "good"], validity: "valid",
+    pdfBinding: "confirmed", verificationPolicy: "current-time", warnings: ["timestamp-absent"],
+  });
 });
 
 test("a good local list cannot hide malformed evidence or override embedded revocation", async () => {
@@ -323,4 +345,22 @@ test("rejects excessive local lists before opening the PDF", async () => {
     [max, max, Uint8Array.of(0)]]) {
     expect(await verifyPdf(new Uint8Array(), { issuerCrls })).toEqual({ status: "limit-exceeded" });
   }
+});
+
+test.each(["partition", "delta", "alternate-issuer"])("rejects %s CRLs outside direct complete scope", async mode => {
+  expect(await inspect("local", mode)).toMatchObject({
+    revocation: "unknown", revocationChecks: [{ status: "unsupported" }], validity: "indeterminate",
+  });
+});
+
+test.each(["expired", "future"])("reports signed time reason for %s lists", async freshness => {
+  expect(await inspect("local", freshness)).toMatchObject({
+    revocation: "unknown", revocationChecks: [{ status: "stale", crl: { freshness } }],
+  });
+});
+
+test("two signed lists with different contents and the same number block good", async () => {
+  expect(await inspect("local", "reuse")).toMatchObject({
+    revocation: "unknown", revocationReason: "crl-conflict", validity: "indeterminate",
+  });
 });

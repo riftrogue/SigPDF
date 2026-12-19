@@ -83,7 +83,13 @@ On 2026-12-18 the [four-list snapshot](resources/trust-store/README.md#optional-
 
 On 2026-12-19, all three previously hash-pinned Gazette files were rechecked in memory with fetch disabled during verification. The trusted paths identified SignX Organization, SignX CA and CCA India 2022 by fingerprint. The 328,854-byte SignX list (8,507 entries) established good signer status. The two CA checks were stale. Revocation remained unknown for each path and validity remained indeterminate. Single Node runs took 2.2 to 3.2 seconds per PDF. These observations exclude network retrieval and browser startup.
 
-The [seven-list snapshot](resources/trust-store/README.md#optional-offline-revocation-lists) includes the (n)Code CA and its DSC sub-CA. Public certificate signatures were checked up to the pinned Indian root. No real e-Aadhaar chain has yet been confirmed under this build. Retest locally using only the fixed-label diagnostics.
+The [seven-list snapshot](resources/trust-store/README.md#optional-offline-revocation-lists) includes the (n)Code CA and its DSC sub-CA. Public certificate signatures were checked up to the pinned Indian root. The subsequent device check is summarized below.
+
+### Verification policy (0.0.9)
+
+The 0.0.9 Android e-Aadhaar retest reproduced the public issuer observations for the (n)Code chain under CCA India 2022. Integrity, path trust and certificate validity passed. The signer and first CA had good revocation evidence. Two checks kept current-time validity indeterminate. The CCA list for the second CA was publication-overdue, and the PDF exceeded the 512 KiB field-binding limit. The absent timestamp produced a warning. UIDAI authorization remains unconfirmed.
+
+Replaying the same three hash-pinned Gazette PDFs with networking disabled during verification left each indeterminate. The bounded field check could not confirm these structures and two CA lists missed freshness requirements. Extend the structural subset using independently checked synthetic examples before expanding positive coverage.
 
 ## 3. Reliability (FR-01–07)
 

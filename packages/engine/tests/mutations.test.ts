@@ -15,11 +15,11 @@ async function checkMutation(bytes: Buffer, label: string, mustFail = false) {
     expect(["discovery-failed", "open-failed", "none-detected", "limit-exceeded"], label).toContain(result.status);
     return;
   }
-  expect(["invalid", "indeterminate"], label).toContain(result.document.validity);
+  expect(["invalid", "indeterminate", "unsupported"], label).toContain(result.document.validity);
   expect(result.signatures.length, label).toBeGreaterThan(0);
   for (const signature of result.signatures) {
     expect(signature.integrity, label).not.toBe("passed");
-    expect(["invalid", "indeterminate"], label).toContain(signature.validity);
+    expect(["invalid", "indeterminate", "unsupported"], label).toContain(signature.validity);
   }
 }
 

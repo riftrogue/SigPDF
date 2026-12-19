@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.0.9 (development)
+
+- Separate current-time and historical decisions, expose policy time and warnings, and reserve long-term validation.
+- Track per-certificate status, signed CRL metadata, issuer deadlines and number conflicts. Check refreshes against the previous authenticated snapshot.
+- Require independent field, page, gap and classic xref binding for positive decisions. Preserve separate failures and incomplete evidence.
+
 ## 0.0.8 (development)
 
 - Recognize seven public CA fingerprints and report extension presence without sharing certificate data or URLs.

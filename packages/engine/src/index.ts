@@ -1,3 +1,4 @@
+import { signatureBinding } from "./pdf/binding.ts";
 import { prepareIssuerCrls } from "./revocation/archive.ts";
 import { readDss } from "./pdf/dss.ts";
 import { decideSignature, summarizeDocument } from "./verification/decision.ts";
@@ -12,14 +13,14 @@ import { discoverSignatures } from "./pdf/signatures.ts";
 import type { SignatureResult, VerificationResult, VerifyOptions } from "./types.ts";
 
 export type {
-  DocumentDecision, SignatureDecision, SignatureFailure, UnresolvedCheck,
+  VerificationPolicy, VerificationWarning, DocumentDecision, SignatureDecision, SignatureFailure, UnresolvedCheck,
   CertificateChain, CertificateDetails, NameAttribute, PathValidation, SignerCertificate, TrustIssue,
   RevocationCheck, RevocationResult, RevisionAnalysis, RevisionChange, TimestampResult, SignatureAlgorithm, SignatureResult, TrustStore, TrustStoreStatus, VerificationResult, VerifyOptions,
 } from "./types.ts";
 export { recognizedIssuer } from "./trust/issuers.ts";
 export const maxPdfBytes = 10 * 1024 * 1024;
 
-/** Inspect a snapshot of the original PDF. No result currently establishes full validity. */
+/** Inspect a snapshot of the original PDF. */
 export async function verifyPdf(
   input: Uint8Array,
   options: VerifyOptions = {},
@@ -30,6 +31,7 @@ export async function verifyPdf(
   let failure: "open-failed" | "discovery-failed" = "open-failed";
   try {
     const now = new Date();
+    const policy = options.policy === undefined ? "current-time" : options.policy;
     const issuerCrls = prepareIssuerCrls(options.issuerCrls ?? []);
     if (issuerCrls === "limit-exceeded") return { status: "limit-exceeded" };
     const bytes = new Uint8Array(input);
@@ -60,15 +62,18 @@ export async function verifyPdf(
           trustStore: { ...local.info },
           extraction: item.status,
         };
-        const result: SignatureResult = { ...observations, ...decideSignature(observations) };
+        let atTimestamp: SignatureResult["atTimestamp"];
         // RFC 3161 establishes existence by genTime. Preserve the current-time verdict.
         if (check.integrity === "passed" && check.timestamp === "trusted" && check.timestampEvidence) {
           const instant = new Date(check.timestampEvidence.claimedTime);
           const historical = validatePath(check.chain, local, instant);
           const revocation = await checkRevocation(evidence, dss, check.chain, historical.trust,
-            instant, check.adobeRevocation, archiveCrls);
-          result.atTimestamp = { ...historical, ...revocation };
+            instant, check.adobeRevocation, archiveCrls, issuerCrls);
+          atTimestamp = { ...historical, ...revocation };
         }
+        const facts = { ...observations, ...(atTimestamp && { atTimestamp }),
+          pdfBindingReason: signatureBinding(bytes, item, found.signatures.length) };
+        const result: SignatureResult = { ...facts, ...decideSignature(facts, policy) };
         if (item.status === "unsupported" && item.issue) result.extractionIssue = item.issue;
         if (item.status === "extracted") {
           const [, , offset, length] = item.byteRange;

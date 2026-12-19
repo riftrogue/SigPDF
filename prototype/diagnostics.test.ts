@@ -16,7 +16,8 @@ test("local reports use fixed labels and omit private PDF and certificate fields
     trustIssues: [{ code: "unsupported-extension", extensionOid: secret }, { code: secret }],
     timestampEvidence: { claimedTime: secret },
     algorithm: { scheme: secret, hash: secret },
-    integrity: secret,
+    integrity: secret, verificationPolicy: secret, policyVersion: secret,
+    failures: [secret], unresolved: [secret], warnings: [secret], pdfBinding: secret,
   });
   const text = diagnostics(result);
   expect(text).not.toContain(secret);

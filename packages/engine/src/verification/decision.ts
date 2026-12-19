@@ -1,11 +1,11 @@
-import type { DocumentDecision, SignatureDecision, SignatureResult } from "../types.ts";
+import type { DocumentDecision, SignatureDecision, SignatureResult, VerificationPolicy } from "../types.ts";
 
 type Observations = Pick<SignatureResult,
-  "extraction" | "integrity" | "certificateBinding" | "trust" | "coverage" | "modificationPermission" | "revocation" | "timestamp"
+  "extraction" | "integrity" | "certificateBinding" | "trust" | "coverage" | "modificationPermission" | "revocation" | "timestamp" | "pdfBindingReason" | "evaluatedAt" | "trustIssues" | "atTimestamp"
 >;
 
 /** Keep independent findings even after a conclusive failure. */
-export function decideSignature(check: Observations): SignatureDecision {
+export function decideSignature(check: Observations, verificationPolicy: VerificationPolicy = "current-time"): SignatureDecision {
   const failures: SignatureDecision["failures"] = [];
   const unresolved: SignatureDecision["unresolved"] = [];
 
@@ -14,10 +14,20 @@ export function decideSignature(check: Observations): SignatureDecision {
   else if (check.integrity === "failed") failures.push("integrity-failed");
   else if (check.extraction === "extracted" && check.integrity !== "passed") unresolved.push(`integrity-${check.integrity}`);
 
-  if (check.trust === "untrusted") failures.push("certificate-untrusted");
-  if (check.trust === "indeterminate") unresolved.push("trust-indeterminate");
-  if (check.revocation === "revoked") failures.push("certificate-revoked");
-  if (check.revocation === "unknown") unresolved.push("revocation-unknown");
+  const current = verificationPolicy === "current-time";
+  const historical = verificationPolicy === "historical";
+  const path = current ? check : historical && check.timestamp === "trusted" && check.integrity === "passed"
+    ? check.atTimestamp : undefined;
+  if (!current && !historical) unresolved.push("policy-unsupported");
+  if (historical && !path) unresolved.push("historical-time-unestablished");
+  if (path?.trust === "untrusted") failures.push("certificate-untrusted");
+  if (path?.trust === "indeterminate") unresolved.push("trust-indeterminate");
+  if (path?.revocation === "revoked") failures.push("certificate-revoked");
+  if (path?.revocation === "unknown") unresolved.push("revocation-unknown");
+  const certificateValidity = path?.trustIssues.some(issue => issue.code === "expired" || issue.code === "not-yet-valid")
+    ? "failed" : !path || path.trustIssues.some(issue =>
+      issue.code === "incomplete-path" || issue.code === "invalid-certificate" ||
+      issue.code === "store-disabled" || issue.code === "store-unavailable") ? "unknown" : "passed";
 
   if (check.coverage === "partial" || check.coverage === "indeterminate") {
     unresolved.push(`coverage-${check.coverage}`);
@@ -27,10 +37,17 @@ export function decideSignature(check: Observations): SignatureDecision {
     unresolved.push("permission-indeterminate");
   }
 
-  // An unsigned timestamp attribute cannot invalidate the outer signature.
-  // A trusted token sets an upper bound on signature creation.
-  unresolved.push(check.timestamp === "trusted" ? "exact-signing-time-unknown" : `timestamp-${check.timestamp}`);
-  return { validity: failures.length ? "invalid" : "indeterminate", failures, unresolved };
+  if (check.pdfBindingReason !== "verified" || check.coverage !== "current-file") unresolved.push("pdf-binding-unconfirmed");
+  const warnings: SignatureDecision["warnings"] = [
+    check.timestamp === "trusted" ? "exact-signing-time-unknown" : `timestamp-${check.timestamp}`,
+  ];
+  const unsupported = (!current && !historical) || (check.extraction === "extracted" && check.integrity === "unsupported");
+  return {
+    verificationPolicy, policyVersion: "0.0.9", policyTime: path?.evaluatedAt ?? null,
+    pdfBinding: check.pdfBindingReason === "verified" ? "confirmed" : "unconfirmed",
+    pdfBindingReason: check.pdfBindingReason, certificateValidity, warnings, failures, unresolved,
+    validity: failures.length ? "invalid" : unsupported ? "unsupported" : unresolved.length ? "indeterminate" : "valid",
+  };
 }
 
 export function summarizeDocument(signatures: readonly SignatureDecision[]): DocumentDecision {
@@ -41,7 +58,9 @@ export function summarizeDocument(signatures: readonly SignatureDecision[]): Doc
     if (signature.unresolved.length) unresolvedSignatureIndices.push(index);
   }
   return {
-    validity: invalidSignatureIndices.length ? "invalid" : "indeterminate",
+    validity: invalidSignatureIndices.length ? "invalid" :
+      signatures.some(s => s.validity === "unsupported") ? "unsupported" :
+      signatures.length && signatures.every(s => s.validity === "valid") ? "valid" : "indeterminate",
     invalidSignatureIndices, unresolvedSignatureIndices,
   };
 }

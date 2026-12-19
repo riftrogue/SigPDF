@@ -1,6 +1,6 @@
 import { X509Certificate } from "node:crypto";
 import { expect, test, vi } from "vitest";
-import { verifyPdf } from "@sigpdf/engine";
+import { verifyPdf, type VerificationPolicy } from "@sigpdf/engine";
 import { Integer, ObjectIdentifier, OctetString, Sequence, UTCTime } from "asn1js";
 import {
   AuthorityKeyIdentifier, CertificateRevocationList, Extensions, RevokedCertificate, Time,
@@ -15,7 +15,7 @@ const type = "1.2.840.113549.1.9.16.1.4";
 const policy = "1.2.3.4";
 const keyIdentifier = new OctetString({ valueHex: new Uint8Array(20).fill(9) });
 
-async function sample(mode = "", historical = false) {
+async function sample(mode = "", historical = false, selection: VerificationPolicy = "current-time") {
   const rootKey = await ecKeys();
   const root = await issue(1, "Root", rootKey, "Root", rootKey);
   root.extensions!.push(new Extension({ extnID: "2.5.29.14", extnValue: keyIdentifier.toBER(false) }));
@@ -110,6 +110,7 @@ async function sample(mode = "", historical = false) {
     pdf.write("201", width, "ascii");
   }
   const result = await verifyPdf(pdf, {
+    policy: selection,
     ...(historical && mode !== "default-policy" && { timestampPolicyOids: [mode === "wrong-policy" ? "1.2.3.5" : policy] }),
     password: "synthetic", trustStore: store, ...(mode !== "no-store" && { timestampTrustStore: store }),
   });
@@ -156,11 +157,11 @@ test("checks authority validity at the claimed time independently of today's sig
   });
 });
 
-async function history(mode: string) {
+async function history(mode: string, selection: VerificationPolicy = "current-time") {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
     vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
-    return await sample(mode, true);
+    return await sample(mode, true, selection);
   } finally {
     vi.useRealTimers();
   }
@@ -208,7 +209,7 @@ test.each([["missing-signer", "unknown"], ["revoked-signer", "revoked"], ["prese
       timestamp: "trusted", validity: "indeterminate", revocation: "unknown",
       atTimestamp: { trust: "trusted", revocation },
     });
-    expect(result.unresolved).toContain("exact-signing-time-unknown");
+    expect(result.warnings).toContain("exact-signing-time-unknown");
   },
 );
 
@@ -216,4 +217,13 @@ test("a signed CMS signingTime alone provides no independent time evidence", asy
   const result = await history("self-asserted");
   expect(result).toMatchObject({ integrity: "passed", timestamp: "absent" });
   expect(result.atTimestamp).toBeUndefined();
+});
+
+test.each([
+  ["expired-signer", "valid"], ["missing-signer", "indeterminate"], ["revoked-signer", "invalid"],
+])("historical policy selects the token instant for %s", async (mode, validity) => {
+  expect(await history(mode, "historical")).toMatchObject({
+    validity, policyTime: time, verificationPolicy: "historical", timestamp: "trusted",
+    warnings: ["exact-signing-time-unknown"],
+  });
 });
