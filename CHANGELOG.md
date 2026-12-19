@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.0.8 (development)
+
+- Recognize seven public CA fingerprints and report extension presence without sharing certificate data or URLs.
+- Add (n)Code and SignX organization lists to explicit offline refresh. Apply daily CRL age caps to recognized (n)Code and Capricorn issuers.
+- Raise local list limits to 512 KiB and 16,384 entries. Support bounded non-critical reason and invalidity date extensions.
+
 ## 0.0.7 (development)
 
 - Add manual refresh of selected Indian public CRLs, local file selection and per-certificate status in the phone harness.

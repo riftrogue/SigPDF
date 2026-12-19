@@ -3,7 +3,7 @@ import { Attribute, AuthorityKeyIdentifier, CertificateRevocationList, ContentIn
 import { beforeAll, expect, test } from "vitest";
 import { adobeArchive, decodeCms, exactAttributes } from "../src/cms/archive";
 import { verifyIntegrity } from "../src/cms/integrity";
-import { readArchiveCrl } from "../src/revocation/archive";
+import { prepareIssuerCrls, readArchiveCrl } from "../src/revocation/archive";
 import { checkRevocation } from "../src/revocation/check";
 import { ecKeys, issue, signedSample } from "./fixtures/chain";
 
@@ -132,4 +132,64 @@ test("the issuer signature covers even entries omitted from the metadata tree", 
   expect(index).toBeGreaterThan(10000);
   crl[index + 3] ^= 1;
   expect(await readArchiveCrl(crl)!(listed, root, inspectionTime)).toBe("unverified");
+});
+
+test("the issuer-specific age limit includes its endpoint and never extends nextUpdate", async () => {
+  const result = await inspect(contents);
+  const verify = readArchiveCrl(result.archiveCrls![0]!)!;
+  expect(await verify(leaf, root, inspectionTime, 24)).toBe("good");
+  expect(await verify(leaf, root, new Date(+inspectionTime + 1), 24)).toBe("stale");
+  expect(await verify(leaf, root, new Date(+inspectionTime + 1), 168)).toBe("good");
+  expect(await verify(leaf, root, new Date("2026-01-04T00:00:00Z"), 168)).toBe("stale");
+});
+
+async function localList(count: number, extensions: Extension[]) {
+  const keys = await ecKeys();
+  const ca = await issue(2, "Issuer", keys, "Issuer", keys);
+  const keyIdentifier = new OctetString({ valueHex: new Uint8Array(20).fill(3) });
+  ca.extensions!.push(new Extension({ extnID: "2.5.29.14", extnValue: keyIdentifier.toBER(false) }));
+  await ca.sign(keys.privateKey, "SHA-256");
+  const issuer = new Certificate({ schema: fromBER(ca.toSchema().toBER(false)).result });
+  const start = new Time({ value: new Date("2026-01-01T00:00:00Z") });
+  const list = new CertificateRevocationList({
+    issuer: issuer.subject, version: 1, thisUpdate: start,
+    nextUpdate: new Time({ value: new Date("2026-01-04T00:00:00Z") }),
+    crlExtensions: new Extensions({ extensions: [
+      new Extension({ extnID: "2.5.29.20", extnValue: new Integer({ value: 1 }).toBER(false) }),
+      new Extension({ extnID: "2.5.29.35", extnValue: new AuthorityKeyIdentifier({ keyIdentifier }).toSchema().toBER(false) }),
+    ] }),
+    revokedCertificates: Array.from({ length: count }, (_, i) => new RevokedCertificate({
+      userCertificate: new Integer({ value: i === count - 1 ? 11599 : 20000 + i }),
+      revocationDate: start, crlEntryExtensions: new Extensions({ extensions }),
+    })),
+  });
+  await list.sign(keys.privateKey, "SHA-256");
+  return { issuer, bytes: new Uint8Array(list.toSchema(true).toBER(false)) };
+}
+
+const reason = (code: number, critical = false) => new Extension({
+  extnID: "2.5.29.21", critical, extnValue: Uint8Array.of(10, 1, code).buffer,
+});
+
+test("a large local list detects the last revoked serial beyond the Adobe scan limit", async () => {
+  const { issuer, bytes } = await localList(8507, [reason(4)]);
+  expect(bytes.length).toBeGreaterThan(256 * 1024);
+  const readers = prepareIssuerCrls([bytes]);
+  if (readers === "limit-exceeded") throw new Error(readers);
+  expect(await readers[0]!(listed, issuer, inspectionTime)).toBe("revoked");
+  expect(await readArchiveCrl(bytes, 2)!(leaf, issuer, inspectionTime)).toBe("unsupported");
+}, 30000);
+
+test.each([
+  [reason(8)], [reason(7)], [reason(4, true)], [reason(1), reason(1)],
+].map(extensions => ({ extensions })))("unsupported CRL entry cannot prove absence ($#)", async ({ extensions }) => {
+  const { issuer, bytes } = await localList(1, extensions);
+  expect(await readArchiveCrl(bytes)!(leaf, issuer, inspectionTime)).toBe("unsupported");
+});
+
+test("reason and invalidity date entries preserve revocation", async () => {
+  const date = new Extension({ extnID: "2.5.29.24", extnValue: Uint8Array.from(
+    Buffer.from("180f32303235313031353138333030305a", "hex")).buffer });
+  const { issuer, bytes } = await localList(1, [reason(1), date]);
+  expect(await readArchiveCrl(bytes)!(listed, issuer, inspectionTime)).toBe("revoked");
 });

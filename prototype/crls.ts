@@ -9,7 +9,7 @@ export async function issuerLists(files: readonly Blob[]) {
   const lists = encoded.map(text => Uint8Array.from(atob(text), c => c.charCodeAt(0)));
   let remaining = 1024 * 1024 - lists.reduce((sum, list) => sum + list.length, 0);
   for (const file of files) {
-    if (file.size > 256 * 1024 || file.size > remaining) return;
+    if (file.size > 512 * 1024 || file.size > remaining) return;
     remaining -= file.size;
   }
   for (const file of files) lists.push(new Uint8Array(await file.arrayBuffer()));

@@ -52,3 +52,22 @@ test("local CRL statuses stay separate by path position and suppress untrusted s
   expect(report).toContain("Local CRLs for signer: stale, unknown");
   expect(report).not.toMatch(/PRIVATE|revoked/);
 });
+
+test("only fixed issuer labels and extension flags leave a trusted file", async () => {
+  const { bytes, trustStore } = await inspectionInput(undefined, "trusted");
+  const result = await verifyPdf(bytes, { password: "synthetic", trustStore });
+  if (result.status !== "inspected") throw new Error(result.status);
+  const s = result.signatures[0]!;
+  const ca = s.chain.certificates[1]!;
+  ca.commonName = "(n)Code Solutions CA 2022";
+  ca.fingerprintSha256 = "PRIVATE";
+  s.chain.certificates[0]!.discovery = { crlUri: true, ocspUri: false, policyOids: ["PRIVATE"] };
+  const text = diagnostics(result);
+  expect(text).toContain("CA 1 profile: unrecognized");
+  expect(text).toContain("Signer extensions: CRL URI yes, OCSP URI no, policies present");
+  expect(text).not.toMatch(/PRIVATE|ncode|Solutions|https?:/i);
+  ca.fingerprintSha256 = "EA:25:D9:B6:3D:0B:D9:0F:A7:4E:96:24:EE:94:F1:8C:9E:F9:30:C5:5A:2F:3B:05:E0:6A:63:4A:86:BD:9B:29";
+  expect(diagnostics(result)).toContain("CA 1 profile: ncode-dsc-2022");
+  s.trust = "indeterminate";
+  expect(diagnostics(result)).not.toContain("CA 1 profile");
+});

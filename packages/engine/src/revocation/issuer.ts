@@ -10,9 +10,9 @@ import type { RevocationCheck } from "../types.ts";
 type Status = RevocationCheck["status"];
 
 // Local freshness policy in addition to the issuer's nextUpdate.
-function current(start: Date, end: Date | undefined, now: Date, issuer: Certificate) {
+function current(start: Date, end: Date | undefined, now: Date, issuer: Certificate, maxAgeHours = 168) {
   return end && issuer.notBefore.value <= start && start <= now && now < end &&
-    now.getTime() - start.getTime() <= 7 * 86400000;
+    now.getTime() - start.getTime() <= maxAgeHours * 3600000;
 }
 
 function allows(issuer: Certificate, mask: number) {
@@ -24,7 +24,7 @@ function allows(issuer: Certificate, mask: number) {
 
 export async function checkCrl(
   crl: CertificateRevocationList, subject: Certificate, issuer: Certificate, now: Date,
-  scan?: () => Status,
+  scan?: () => Status, maxAgeHours = 168,
 ): Promise<Status> {
   if (!crl.issuer.isEqual(issuer.subject.valueBeforeDecode)) return "unrelated";
   const extensions = crl.crlExtensions?.extensions ?? [];
@@ -49,7 +49,7 @@ export async function checkCrl(
         crl.signatureValue.valueBlock.valueHexView) ||
       !await crl.verify({ issuerCertificate: issuer })) return "unverified";
   const start = crl.thisUpdate.value;
-  if (!current(start, crl.nextUpdate?.value, now, issuer)) return "stale";
+  if (!current(start, crl.nextUpdate?.value, now, issuer, maxAgeHours)) return "stale";
   if (scan) return scan();
   const entries = crl.revokedCertificates?.filter(e => e.userCertificate.isEqual(subject.serialNumber)) ?? [];
   if (entries.length > 1) return "unsupported";

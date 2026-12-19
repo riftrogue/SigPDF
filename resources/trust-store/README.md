@@ -33,15 +33,24 @@ Run `corepack pnpm refresh:crls` explicitly before building the phone harness. T
 
 The build embeds the ignored `local-crls.json` snapshot if present. A clean checkout starts with zero lists. Rebuild after refreshing. Verification rechecks each list against the actual trusted path and current clock. Issuer pins in the refresh script cannot authorize a document signer. Refreshing does not change the trust store.
 
-The table follows the order in the diagnostic report. Additional selected files follow in selection order. Observations are from 2026-12-18 UTC and can change on refresh.
+The order below matches phone diagnostics. Manual files follow in selection order. Seven bundled lists leave one additional slot, subject to the 1 MiB total. These are observations on 2026-12-19 UTC. Refresh before relying on the data.
 
-| Public issuer | thisUpdate (UTC date) | nextUpdate (UTC date) | Local age check |
+| Issuer profile | thisUpdate UTC | nextUpdate UTC | Maximum local age |
 | --- | --- | --- | --- |
-| [CCA India 2022](https://cca.gov.in/root_certificate.html) | 2026-12-09 | 2027-01-15 | Stale |
-| [Capricorn CA 2022](https://www.certificate.digital/digital-repository/) | 2026-12-18 | 2026-12-26 | Within seven days |
-| [Capricorn Document Signer 2022](https://www.certificate.digital/digital-repository/) | 2026-12-18 | 2026-12-26 | Within seven days |
-| [SignX CA 2022](https://www.signxca.com/repository/crl/) | 2026-08-31 | 2027-08-31 | Stale |
+| [cca-india-2022](https://cca.gov.in/root_certificate.html) | Dec 9 | Jan 15 2027 | 168 h |
+| [capricorn-ca-2022](https://www.certificate.digital/digital-repository/) | Dec 19 | Dec 27 | 24 h |
+| [capricorn-document-signer-2022](https://www.certificate.digital/digital-repository/) | Dec 19 | Dec 27 | 24 h |
+| [signx-ca-2022](https://www.signxca.com/repository/crl/) | Aug 31 | Aug 31 2027 | 168 h |
+| [signx-organization-2022](https://signxca.com/repository/crl/SignXClass3Organization.crl) | Dec 17 | Dec 24 | 168 h |
+| [ncode-ca-2022](https://www.ncodesolutions.com/repository/ncodeca22.crl) | Dec 18 | Dec 25 | 24 h |
+| [ncode-dsc-2022](https://www.ncodesolutions.com/repository/ncodeca22subca1.crl) | Dec 19 | Dec 26 | 24 h |
 
-Section 4.9.7 of the [RCAI practice statement](https://cca.gov.in/sites/files/pdf/root-CA/RCAI-INDIA-CPS-VER-4.5.pdf#page=25) describes issuance at least every seven days. [Capricorn's practice statement](https://www.certificate.digital/repository/cps-v4.1.0.pdf#page=29) describes at least every 24 hours. Publication guidance cannot establish that the retrieved copy is the latest. Keep the seven-day cap and the issuer's earlier expiry where applicable. An unrelated list supplies no evidence for the certificate being checked.
+The age caps are conservative SigPDF choices. Section 4.9.7 describes weekly publication for [RCAI](https://cca.gov.in/sites/files/pdf/root-CA/RCAI-INDIA-CPS-VER-4.5.pdf#page=25) and daily publication for [Capricorn](https://www.certificate.digital/repository/cps-v4.1.0.pdf#page=29) and [(n)Code](https://www.ncodesolutions.com/PDF/CPS/06_CPS-Ver-4-1-1.pdf#page=28). Keep the seven-day default for SignX pending review. The signed nextUpdate always takes precedence if earlier. Recheck publication policies during issuer maintenance. The root and SignX CA lists were stale at inspection.
 
-The [SignX Class 3 Organization list](https://signxca.com/repository/crl/SignXClass3Organization.crl) measured 328,854 bytes and 8,507 entries. It exceeds both the 256 KiB and 8,192-entry limits and is excluded. No issuer coverage for e-Aadhaar is assumed.
+### Public certificate provenance
+
+The [profile table](../../packages/engine/src/trust/issuers.ts) matches SHA-256 over exact certificate DER. The verifier labels only recognized path certificates above the signer after integrity and path checks. An unrecognized issuer remains unrecognized even if its name matches. The report exposes URI and policy presence only. It makes no assertion of UIDAI authorization. No certificate URLs are contacted.
+
+The two public (n)Code PEMs are normalized from the [CA](https://www.ncodesolutions.com/repository/CA-Services-2022/ncodeca22.rar) and [DSC sub-CA](https://www.ncodesolutions.com/repository/CA-Services-2022/ncodeca22Subca1.rar) archives. Their certificate signatures link to CCA India 2022. The SignX organization certificate pin was cross-checked against a trusted public Gazette path. These are maintenance inputs only. They do not add anchors or fill missing PDF path entries.
+
+The (n)Code host omitted a TLS intermediate during testing. The refresh command supplies [Sectigo OV R36](http://crt.sectigo.com/SectigoPublicServerAuthenticationCAOVR36.crt) only for that host after checking the pinned digest and issuer signature against a Node TLS root. Normal hostname and chain verification remain enabled. The TLS certificate is excluded from PDF trust. If the site rotates chains, review the TLS configuration before updating.

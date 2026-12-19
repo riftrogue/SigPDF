@@ -318,9 +318,9 @@ test("a good local list cannot hide malformed evidence or override embedded revo
 });
 
 test("rejects excessive local lists before opening the PDF", async () => {
-  const max = new Uint8Array(256 * 1024);
+  const max = new Uint8Array(512 * 1024);
   for (const issuerCrls of [Array(9).fill(Uint8Array.of(0)), [new Uint8Array(max.length + 1)],
-    [max, max, max, max, Uint8Array.of(0)]]) {
+    [max, max, Uint8Array.of(0)]]) {
     expect(await verifyPdf(new Uint8Array(), { issuerCrls })).toEqual({ status: "limit-exceeded" });
   }
 });

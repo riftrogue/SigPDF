@@ -1,4 +1,4 @@
-import { fromDER, Integer, Sequence } from "asn1js";
+import { fromDER, Integer, Sequence, ObjectIdentifier, OctetString, Enumerated, GeneralizedTime } from "asn1js";
 import { CertificateRevocationList, RevokedCertificate, type Certificate } from "pkijs";
 import { framing } from "../cms/archive.ts";
 import type { RevocationCheck } from "../types.ts";
@@ -12,17 +12,42 @@ function decode(bytes: Uint8Array) {
   return result.result;
 }
 
+// RFC 5280 §5.3. Only non-critical reasonCode and invalidityDate. In
+// particular, removeFromCRL is a delta-list operation and cannot be ignored.
+function supportedEntryExtensions(value: unknown): boolean {
+  if (!(value instanceof Sequence) || !value.valueBlock.value.length) return false;
+  const seen = new Set<string>();
+  for (const field of value.valueBlock.value) {
+    if (!(field instanceof Sequence) || field.valueBlock.value.length !== 2) return false;
+    const [oid, octets] = field.valueBlock.value;
+    if (!(oid instanceof ObjectIdentifier) || !(octets instanceof OctetString)) return false;
+    const id = oid.valueBlock.toString();
+    if (seen.has(id)) return false;
+    seen.add(id);
+    const item = decode(octets.valueBlock.valueHexView);
+    if (id === "2.5.29.21") {
+      if (!(item instanceof Enumerated) || item.valueBlock.valueHexView.length !== 1 ||
+          ![0, 1, 2, 3, 4, 5, 6, 9, 10].includes(item.valueBlock.valueDec)) return false;
+    } else if (id === "2.5.29.24") {
+      if (!(item instanceof GeneralizedTime) || !Number.isFinite(item.toDate().getTime())) return false;
+    } else return false;
+  }
+  return true;
+}
+
 // Retain one entry at a time. Never conclude absence from a partial scan.
-function scanEntries(bytes: Uint8Array, subject: Certificate, start: Date): Status {
+function scanEntries(bytes: Uint8Array, subject: Certificate, start: Date, maxEntries: number): Status {
   const { span } = framing(bytes);
   let count = 0;
   let revoked = false;
   for (let offset = 0; offset < bytes.length;) {
-    if (++count > 8192) return "unsupported";
+    if (++count > maxEntries) return "unsupported";
     const entry = span(offset, bytes.length);
     if (entry.tag !== 0x30 || entry.end - offset > 256) return "unsupported";
     const schema = decode(bytes.subarray(offset, entry.end));
-    if (!(schema instanceof Sequence) || schema.valueBlock.value.length !== 2) return "unsupported";
+    if (!(schema instanceof Sequence)) return "unsupported";
+    const fields = schema.valueBlock.value;
+    if (fields.length !== 2 && !(fields.length === 3 && supportedEntryExtensions(fields[2]))) return "unsupported";
     const serial = schema.valueBlock.value[0];
     if (!(serial instanceof Integer) || serial.valueBlock.valueHexView.length > 20 ||
         (serial.valueBlock.valueHexView[0]! & 128)) return "unsupported";
@@ -40,7 +65,7 @@ function scanEntries(bytes: Uint8Array, subject: Certificate, start: Date): Stat
 }
 
 /** Decode bounded metadata separately from the potentially large revokedCertificates list. */
-export function readArchiveCrl(bytes: Uint8Array) {
+export function parseDirectCrl(bytes: Uint8Array) {
   const { span, children } = framing(bytes);
   const outer = span(0, bytes.length);
   const [tbs, algorithm, signature] = children(outer, 0x30, 3);
@@ -61,9 +86,16 @@ export function readArchiveCrl(bytes: Uint8Array) {
     header, decode(bytes.subarray(algorithm.start, algorithm.end)),
     decode(bytes.subarray(signature.start, signature.end)),
   ] }) });
-  return (subject: Certificate, issuer: Certificate, now: Date) =>
+  return { crl, list };
+}
+
+export function readArchiveCrl(bytes: Uint8Array, maxEntries = 8192) {
+  const parsed = parseDirectCrl(bytes);
+  if (!parsed) return;
+  const { crl, list } = parsed;
+  return (subject: Certificate, issuer: Certificate, now: Date, maxAgeHours = 168) =>
     checkCrl(crl, subject, issuer, now, list ?
-      () => scanEntries(bytes.subarray(list.body, list.end), subject, crl.thisUpdate.value) : undefined);
+      () => scanEntries(bytes.subarray(list.body, list.end), subject, crl.thisUpdate.value, maxEntries) : undefined, maxAgeHours);
 }
 
 export type CrlReader = ReturnType<typeof readArchiveCrl>;
@@ -79,11 +111,11 @@ export function prepareIssuerCrls(lists: readonly Uint8Array[]): CrlReader[] | "
   const readers: CrlReader[] = [];
   let remaining = 1024 * 1024;
   for (const bytes of lists) {
-    if (!(bytes instanceof Uint8Array) || bytes.byteLength > 256 * 1024 || bytes.byteLength > remaining) {
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength > 512 * 1024 || bytes.byteLength > remaining) {
       return "limit-exceeded";
     }
     remaining -= bytes.byteLength;
-    readers.push(readCrl(new Uint8Array(bytes)));
+    try { readers.push(readArchiveCrl(new Uint8Array(bytes), 16384)); } catch { readers.push(undefined); }
   }
   return readers;
 }

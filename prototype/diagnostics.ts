@@ -1,3 +1,4 @@
+import { recognizedIssuer } from "@sigpdf/engine";
 import type { VerificationResult } from "@sigpdf/engine";
 
 // Only emit fixed labels. Never serialize a result, PDF string or exception.
@@ -36,6 +37,16 @@ export function diagnostics(result: VerificationResult, listCount = 0): string {
       "Permission: " + label(s.modificationPermission, "not-applicable indeterminate permitted prohibited"),
       "Validity: " + label(s.validity, "invalid indeterminate"),
     );
+    if (s.integrity === "passed" && s.trust === "trusted" && s.chain.status === "anchor-found") {
+      for (const [i, cert] of s.chain.certificates.entries()) {
+        const role = i ? "CA " + i : "Signer";
+        if (i) lines.push(role + " profile: " + (recognizedIssuer(cert.fingerprintSha256) ?? "unrecognized"));
+        if (i === s.chain.certificates.length - 1) break;
+        const hints = cert.discovery;
+        lines.push(role + " extensions: CRL URI " + (hints.crlUri ? "yes" : "no") +
+          ", OCSP URI " + (hints.ocspUri ? "yes" : "no") + ", policies " + (hints.policyOids.length ? "present" : "absent"));
+      }
+    }
     const local = s.revocationChecks.filter(check => check.origin === "local");
     for (let index = 0; index < s.chain.certificates.length - 1; index++) {
       const statuses = local.filter(check => check.certificateIndex === index)

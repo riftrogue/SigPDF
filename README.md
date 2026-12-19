@@ -2,7 +2,7 @@
 
 SigPDF is a general-purpose TypeScript engine for checking digital signatures in local PDFs. The initial focus is Indian government and DSC-signed documents. The planned offline-first PWA will process files on the device without uploads, accounts or telemetry.
 
-**Development version 0.0.7.** The engine checks signed bytes and current certificate paths for supported RSA and ECDSA profiles. Coverage, revision, timestamp and revocation checks are incomplete. The engine reports invalid or indeterminate results. Use synthetic documents for local testing.
+**Development version 0.0.8.** The engine checks signed bytes and current certificate paths for supported RSA and ECDSA profiles. Coverage, revision, timestamp and revocation checks are incomplete. The engine reports invalid or indeterminate results. Use synthetic documents for local testing.
 
 ## Repository layout
 
@@ -40,7 +40,7 @@ corepack pnpm phone
 
 The last command builds the local test harness and serves it at [127.0.0.1:4173](http://127.0.0.1:4173/). Leave the file picker empty and try the samples with password `synthetic`. The original should pass the integrity check and the modified copy should fail. Both use an untrusted self-signed certificate, so overall validity is invalid under the default policy. The third option, **Trusted test chain · ECDSA**, uses an isolated synthetic root. Expect passed integrity, trusted path and indeterminate overall validity. Selecting a local file always restores the normal trust store. The harness has no offline cache yet.
 
-For a selected file, the worker returns only fixed diagnostic labels and signature numbers. Review the text before using **Copy diagnostics**. This places the summary on the device clipboard. Keep the file, password and screenshots private. A missing signature is inconclusive. The report cannot establish whether a document belongs to a particular issuer.
+For a selected file, the worker returns only fixed diagnostic labels, recognized public issuer profiles and counts. Review the text before using **Copy diagnostics**. This places the summary on the device clipboard. Keep the file, password and screenshots private. A missing signature is inconclusive. The report cannot establish whether a document belongs to a particular issuer.
 
 Keep the tab visible while checking the elapsed time and longest gap between animation callbacks. The measurement includes worker startup and the partial intervals at the beginning and end. Background tabs can inflate the gap. Try **Cancel inspection** during a run, then enter the password again and retry. The harness stops a job after 30 seconds.
 
@@ -77,7 +77,7 @@ For supported signatures, `signature.signer` exposes the original certificate by
 
 `signature.chain.certificates` contains the signer followed by each issuer the engine could link from the document and the configured store. `signature.chain.status` explains where the search stopped. A self-signed endpoint outside the loaded store is untrusted. A missing issuer can mean the document omitted the root. See [chain building limits](ARCHITECTURE.md#embedded-certificate-chain-building).
 
-For offline issuer lists, pass `verifyPdf(bytes, { password, issuerCrls: [signerIssuerDer, parentIssuerDer] })`. Each element is a complete DER-encoded CRL in a Uint8Array. Supply up to eight lists, 256 KiB each and 1 MiB combined. The engine checks them against the current document signer path and reports `origin: "local"`. The caller supplies the bytes. The phone harness accepts additional DER files for local PDFs. The same limits apply to the combined set.
+For offline issuer lists, pass `verifyPdf(bytes, { password, issuerCrls: [signerIssuerDer, parentIssuerDer] })`. Each element is a complete DER-encoded CRL in a Uint8Array. Supply up to eight lists, 512 KiB each and 1 MiB combined. The engine checks them against the current document signer path and reports `origin: "local"`. The caller supplies the bytes. The phone harness accepts additional DER files for local PDFs. The same limits apply to the combined set.
 
 [Offline revocation checks](ARCHITECTURE.md#offline-revocation-prototype) use supported OCSP responses and CRLs from CMS, [signed Adobe CRL archives](ARCHITECTURE.md#large-signed-revocation-archives) or the global PDF DSS arrays. Each check identifies its origin. The engine accepts a limited set of delegated OCSP responders. See `dssStatus` for extraction limitations. `revocationChecks` reports each observation and `revocationReason` explains the aggregate. Missing evidence stays unknown. When `adobeRevocation` is `evaluated`, inspect checks with `origin` set to `adobe` for the outcomes. A stale archive leaves current status unresolved unless other fresh evidence is available. A good result covers the checked path only and cannot establish overall validity.
 

@@ -90,7 +90,7 @@ if (!isMainThread) {
   const manual = await run("original", "synthetic", selected, undefined, [extra]);
   assert.ok(manual.report.includes("Local CRLs supplied: " + (count + 1)));
   assert.doesNotMatch(manual.report, /PRIVATE/);
-  for (const files of [Array(9).fill(extra), [new Blob([new Uint8Array(262145)])]]) {
+  for (const files of [Array(9).fill(extra), [new Blob([new Uint8Array(524289)])]]) {
     assert.equal((await run("original", "synthetic", selected, undefined, files)).kind, "crl-limit");
   }
   assert.equal((await run("original", "", new Blob([new Uint8Array(10485761)]))).kind, "oversized");

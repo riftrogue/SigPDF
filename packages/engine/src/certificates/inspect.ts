@@ -1,5 +1,5 @@
 import { namedCurve } from "../crypto/algorithms.ts";
-import { CryptoEngine, getCrypto, RSAPublicKey, type Certificate, type RelativeDistinguishedNames } from "pkijs";
+import { CertificatePolicies, CRLDistributionPoints, InfoAccess, CryptoEngine, getCrypto, RSAPublicKey, type Certificate, type RelativeDistinguishedNames } from "pkijs";
 import type { NameAttribute, CertificateDetails } from "../types.ts";
 
 function attributes(name: RelativeDistinguishedNames): NameAttribute[] {
@@ -47,6 +47,10 @@ export async function fingerprint(bytes: Uint8Array<ArrayBuffer>): Promise<strin
 export async function inspectCertificate(cert: Certificate, certificate: Uint8Array<ArrayBuffer>): Promise<CertificateDetails> {
   const subject = attributes(cert.subject);
   const serial = cert.serialNumber.valueBlock.valueHexView;
+  const extension = (id: string) => cert.extensions?.find(ext => ext.extnID === id)?.parsedValue;
+  const crl = extension("2.5.29.31");
+  const access = extension("1.3.6.1.5.5.7.1.1");
+  const policies = extension("2.5.29.32");
   return {
     certificate,
     commonName: subject.find(a => a.oid === "2.5.4.3")?.value ?? null,
@@ -57,5 +61,12 @@ export async function inspectCertificate(cert: Certificate, certificate: Uint8Ar
     notAfter: cert.notAfter.value.toISOString(),
     publicKey: keyDetails(cert),
     fingerprintSha256: await fingerprint(certificate),
+    discovery: {
+      crlUri: crl instanceof CRLDistributionPoints && crl.distributionPoints.some(point =>
+        Array.isArray(point.distributionPoint) && point.distributionPoint.some(name => name.type === 6)),
+      ocspUri: access instanceof InfoAccess && access.accessDescriptions.some(item =>
+        item.accessMethod === "1.3.6.1.5.5.7.48.1" && item.accessLocation.type === 6),
+      policyOids: policies instanceof CertificatePolicies ? policies.certificatePolicies.map(p => p.policyIdentifier) : [],
+    },
   };
 }

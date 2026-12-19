@@ -79,6 +79,12 @@ One privately tested e-Aadhaar opened on Android. Its detached RSA SHA-256 signa
 
 On 2026-12-18 the [four-list snapshot](resources/trust-store/README.md#optional-offline-revocation-lists) was checked against the hash-pinned Gazette 2025/267054 with fetch blocked during verification. Integrity and path trust passed. SignX CA and CCA India lists were stale for the intermediate certificates and no list covered the signer. Revocation stayed unknown and overall validity remained indeterminate. Testing the refreshed harness on Android with a privately held document remains pending.
 
+### Indian issuer discovery (0.0.8)
+
+On 2026-12-19, all three previously hash-pinned Gazette files were rechecked in memory with fetch disabled during verification. The trusted paths identified SignX Organization, SignX CA and CCA India 2022 by fingerprint. The 328,854-byte SignX list (8,507 entries) established good signer status. The two CA checks were stale. Revocation remained unknown for each path and validity remained indeterminate. Single Node runs took 2.2 to 3.2 seconds per PDF. These observations exclude network retrieval and browser startup.
+
+The [seven-list snapshot](resources/trust-store/README.md#optional-offline-revocation-lists) includes the (n)Code CA and its DSC sub-CA. Public certificate signatures were checked up to the pinned Indian root. No real e-Aadhaar chain has yet been confirmed under this build. Retest locally using only the fixed-label diagnostics.
+
 ## 3. Reliability (FR-01–07)
 
 **First hardening pass (0.0.4).** Synthetic regression tests cover truncated encrypted inputs, shared signature slots, malformed ranges, conflicting CMS attributes, embedded content and certificate and hashing budgets. These checks run after PDF.js opens the file. The local harness now runs each inspection in a disposable worker with cancellation and timeout handling. Broader fuzzing, independent samples and peak memory measurements remain open.

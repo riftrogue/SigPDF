@@ -1,3 +1,4 @@
+import { issuerProfile } from "../trust/issuers.ts";
 import { readCrl, type CrlReader } from "./archive.ts";
 import type { Dss } from "../pdf/dss.ts";
 import { fromDER } from "asn1js";
@@ -31,6 +32,7 @@ export async function checkRevocation(
     const path = chain.certificates.map(entry => decode(entry.certificate));
     for (const [certificateIndex, subject] of path.slice(0, -1).entries()) {
       const issuer = path[certificateIndex + 1]!;
+      const maxAgeHours = issuerProfile(chain.certificates[certificateIndex + 1]!.fingerprintSha256)?.maxAgeHours;
       let good = false;
       for (const [index, item] of evidence.entries()) {
         const origin = index < (cms?.length ?? 0) ? "cms" : "dss";
@@ -38,7 +40,7 @@ export async function checkRevocation(
           item.otherRevInfoFormat === "1.3.6.1.5.5.7.16.2" ? "ocsp" : "other";
         let status: RevocationCheck["status"] = "unsupported";
         try {
-          if (item instanceof CertificateRevocationList) status = await checkCrl(item, subject, issuer, now);
+          if (item instanceof CertificateRevocationList) status = await checkCrl(item, subject, issuer, now, undefined, maxAgeHours);
           else if (source === "ocsp") status = await checkOcsp(item, subject, path.slice(certificateIndex + 1), now);
         } catch {
           status = "unverified";
@@ -50,7 +52,7 @@ export async function checkRevocation(
         const origin = index < archived.length ? "adobe" : "local";
         let status: RevocationCheck["status"] = "unsupported";
         try {
-          if (verify) status = await verify(subject, issuer, now);
+          if (verify) status = await verify(subject, issuer, now, maxAgeHours);
         } catch {
           status = "unverified";
         }

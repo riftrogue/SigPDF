@@ -14,6 +14,7 @@ export type CertificateDetails = {
     | { oid: string; algorithm: "EC"; curve: "P-256" | "P-384" | "P-521" }
     | { oid: string; algorithm: "unsupported" };
   fingerprintSha256: string | null;
+  discovery: { crlUri: boolean; ocspUri: boolean; policyOids: string[] };
 };
 
 export type SignerCertificate = CertificateDetails;

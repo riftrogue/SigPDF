@@ -16,6 +16,7 @@ export type {
   CertificateChain, CertificateDetails, NameAttribute, PathValidation, SignerCertificate, TrustIssue,
   RevocationCheck, RevocationResult, RevisionAnalysis, RevisionChange, TimestampResult, SignatureAlgorithm, SignatureResult, TrustStore, TrustStoreStatus, VerificationResult, VerifyOptions,
 } from "./types.ts";
+export { recognizedIssuer } from "./trust/issuers.ts";
 export const maxPdfBytes = 10 * 1024 * 1024;
 
 /** Inspect a snapshot of the original PDF. No result currently establishes full validity. */

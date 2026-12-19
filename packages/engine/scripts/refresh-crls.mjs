@@ -1,45 +1,77 @@
 // Explicit maintenance only. No document, user-supplied URL or verification request.
+import { get } from "node:https";
+import { rootCertificates } from "node:tls";
 import { X509Certificate } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { fromDER } from "asn1js";
-import { Certificate, CertificateRevocationList } from "pkijs";
+import { Certificate } from "pkijs";
+
+import { issuers } from "../src/trust/issuers.ts";
+import { parseDirectCrl } from "../src/revocation/archive.ts";
 
 const directory = new URL("../../../resources/trust-store/", import.meta.url);
 const [root] = JSON.parse(readFileSync(new URL("manifest.json", directory))).anchors;
 const repository = "https://www.certificate.digital/";
 const sources = [
   {
-    id: "cca-india-2022", pin: root.fingerprintSha256,
+    id: "cca-india-2022",
     crl: "https://cca.gov.in/rw/resources/CCAIndia2022Latest.crl",
   },
   {
     id: "capricorn-ca-2022", parent: "cca-india-2022",
-    pin: "E3:02:C8:E2:48:1E:9F:12:67:B0:6E:92:74:25:39:C6:C3:6B:A9:DB:C4:CB:8C:31:5C:8D:58:20:B7:24:91:B2",
     cert: repository + "repository/CapricornCA2022.cer",
     crl: repository + "crl/CapricornCA2022.crl",
   },
   {
     id: "capricorn-document-signer-2022", parent: "capricorn-ca-2022",
-    pin: "7C:1C:A6:9F:26:05:44:12:14:8E:F3:81:F4:5B:B9:19:69:8D:55:AF:FC:43:57:83:CD:66:22:BD:7E:A3:4F:00",
     cert: repository + "repository/CapricornSubCAforDocumentSignerDSC2022.cer",
     crl: repository + "crl/CapricornSubCAforDocumentSignerDSC2022.crl",
   },
   {
     id: "signx-ca-2022", parent: "cca-india-2022", base64: true,
-    pin: "A8:D6:36:3A:FE:B8:FE:0F:C8:B6:27:02:29:54:D5:68:18:72:EA:4D:99:8E:59:B3:D8:39:5A:BC:C3:95:34:52",
     cert: "https://signxca.com/repository/aia/SignXRootCA2022.cer",
     crl: "https://signxca.com/repository/crl/SignXRootCA2022.crl",
+  },
+  {
+    id: "signx-organization-2022", parent: "signx-ca-2022", base64: true,
+    cert: "https://signxca.com/repository/aia/SignXClass3Organization.cer",
+    crl: "https://signxca.com/repository/crl/SignXClass3Organization.crl",
+  },
+  {
+    id: "ncode-ca-2022", parent: "cca-india-2022", pem: "ncodeca22.pem",
+    crl: "https://www.ncodesolutions.com/repository/ncodeca22.crl",
+  },
+  {
+    id: "ncode-dsc-2022", parent: "ncode-ca-2022", pem: "ncodeca22Subca1.pem",
+    crl: "https://www.ncodesolutions.com/repository/ncodeca22subca1.crl",
   },
 ];
 
 async function download(url) {
-  const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error(url + " returned " + response.status);
+  // The public (n)Code host omits its TLS intermediate on some connections.
+  // Supply the missing link only for that host. Require a Node-trusted root.
+  const options = { signal: AbortSignal.timeout(15000) };
+  if (new URL(url).hostname === "www.ncodesolutions.com") {
+    const bridge = new X509Certificate(readFileSync(new URL("sectigo-ov-r36.pem", directory)));
+    const parent = rootCertificates.map(pem => new X509Certificate(pem))
+      .find(root => bridge.checkIssued(root) && bridge.verify(root.publicKey));
+    if (!parent || !bridge.ca || bridge.fingerprint256 !==
+        "65:42:D1:76:BE:D5:0F:19:3C:0C:E2:97:AE:44:EC:D8:A0:A8:6B:EC:2E:DE:68:27:69:34:40:59:B4:E7:85:30") {
+      throw new Error("Unverified TLS intermediate");
+    }
+    options.ca = [parent.toString(), bridge.toString()];
+    options.allowPartialTrustChain = false;
+  }
+  const response = await new Promise((resolve, reject) => get(url, options, resolve).on("error", reject));
+  if (response.statusCode !== 200) {
+    response.destroy();
+    throw new Error(url + " returned " + response.statusCode);
+  }
   const parts = [];
   let size = 0;
-  for await (const chunk of response.body) {
+  for await (const chunk of response) {
     size += chunk.length;
-    if (size > 256 * 1024) throw new Error("Oversized public data");
+    if (size > 512 * 1024) throw new Error("Oversized public data");
     parts.push(chunk);
   }
   return Buffer.concat(parts);
@@ -54,17 +86,18 @@ function decode(bytes) {
 const certificates = new Map();
 const lists = [];
 for (const source of sources) {
+  const profile = issuers.find(item => item.id === source.id);
   const data = source.cert ? await download(source.cert) :
-    readFileSync(new URL("cca-india-2022.pem", directory));
+    readFileSync(new URL(source.pem ?? "cca-india-2022.pem", directory));
   const cert = new X509Certificate(source.base64 ? Buffer.from(data.toString("ascii"), "base64") : data);
   const signer = source.parent ? certificates.get(source.parent) : cert;
-  if (!cert.ca || cert.fingerprint256 !== source.pin || !cert.checkIssued(signer) || !cert.verify(signer.publicKey)) {
+  if (!cert.ca || cert.fingerprint256 !== profile.pin || (!source.parent && root.fingerprintSha256 !== profile.pin) || !cert.checkIssued(signer) || !cert.verify(signer.publicKey)) {
     throw new Error("Unexpected issuing certificate for " + source.id);
   }
   const issuer = new Certificate({ schema: decode(cert.raw) });
   const bytes = await download(source.crl);
-  const list = new CertificateRevocationList({ schema: decode(bytes) });
-  if (!list.issuer.isEqual(issuer.subject.valueBeforeDecode) || !await list.verify({ issuerCertificate: issuer })) {
+  const list = parseDirectCrl(bytes)?.crl;
+  if (!list || !list.issuer.isEqual(issuer.subject.valueBeforeDecode) || !await list.verify({ issuerCertificate: issuer })) {
     throw new Error("CRL signature check failed for " + source.id);
   }
   const start = list.thisUpdate.value;
@@ -72,10 +105,11 @@ for (const source of sources) {
   if (!end || !(start <= new Date() && new Date() < end)) throw new Error("Outside issuer interval for " + source.id);
   // Preserve the signed list even when the engine's shorter freshness cap makes it stale.
   console.log(source.id, start.toISOString(), end.toISOString(),
-    Date.now() - start.getTime() > 7 * 86400000 ? "stale under local policy" : "within age limit");
+    Date.now() - start.getTime() > profile.maxAgeHours * 3600000 ? "stale under local policy" : "within age limit");
   lists.push(bytes.toString("base64"));
   certificates.set(source.id, cert);
 }
+if (lists.reduce((total, item) => total + Buffer.byteLength(item, "base64"), 0) > 1048576) throw new Error("CRL set too large");
 const temp = new URL("local-crls.json." + process.pid + ".tmp", directory);
 writeFileSync(temp, JSON.stringify(lists), { flag: "wx" });
 renameSync(temp, new URL("local-crls.json", directory));
